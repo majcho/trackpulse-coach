@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>TrackPulse Coach – 400m Stoppuhr, BLE-Persistenz &amp; GATT-Diagnose</title>
+  <title>TrackPulse Coach – 400m Stoppuhr, BLE &amp; CL831 Log-Import</title>
   <style>
     /* ==========================================================================
-       DESIGN TOKENS & THEMES (Dark Mode Standard + High-Contrast Sonnenlicht)
+       DESIGN TOKENS & THEMES (Dark Mode + Sonnenlicht-Hochkontrast)
        ========================================================================== */
     :root {
       --bg: #0b1120;
@@ -22,18 +22,17 @@
       --success: #10b981;
       --success-dark: #059669;
       --warning: #f59e0b;
-      --danger: #e11d48;
-      --danger-dark: #be123c;
+      --danger: #ef4444;
+      --danger-dark: #dc2626;
       --radius: 18px;
       --radius-sm: 12px;
-      --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      --shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
 
-      /* Zonenfarben Dark */
       --z1-bg: #1e293b; --z1-border: #64748b; --z1-badge: #475569;
       --z2-bg: #172554; --z2-border: #3b82f6; --z2-badge: #2563eb;
       --z3-bg: #064e3b; --z3-border: #10b981; --z3-badge: #059669;
       --z4-bg: #431407; --z4-border: #f97316; --z4-badge: #ea580c;
-      --z5-bg: #4c0519; --z5-border: #f43f5e; --z5-badge: #e11d48;
+      --z5-bg: #4c0519; --z5-border: #ef4444; --z5-badge: #dc2626;
     }
 
     html[data-theme="sunlight"] {
@@ -41,17 +40,17 @@
       --surface: #ffffff;
       --surface-2: #e2e8f0;
       --surface-3: #f8fafc;
-      --border: #64748b;
+      --border: #475569;
       --border-strong: #000000;
       --text: #000000;
       --text-muted: #1e293b;
-      --shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+      --shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
 
       --z1-bg: #ffffff; --z1-border: #334155; --z1-badge: #1e293b;
       --z2-bg: #eff6ff; --z2-border: #1d4ed8; --z2-badge: #1d4ed8;
       --z3-bg: #ecfdf5; --z3-border: #047857; --z3-badge: #047857;
       --z4-bg: #fff7ed; --z4-border: #c2410c; --z4-badge: #c2410c;
-      --z5-bg: #fff1f2; --z5-border: #be123c; --z5-badge: #be123c;
+      --z5-bg: #fef2f2; --z5-border: #b91c1c; --z5-badge: #b91c1c;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -69,7 +68,7 @@
     .hidden { display: none !important; }
 
     .app-container {
-      max-width: 1280px;
+      max-width: 1200px;
       margin: 0 auto;
       padding: 12px;
       display: flex;
@@ -77,9 +76,6 @@
       gap: 14px;
     }
 
-    /* ==========================================================================
-       CARDS, BUTTONS & NAVIGATION (Touch-optimiert >= 48px)
-       ========================================================================== */
     .card {
       background: var(--surface);
       border: 2px solid var(--border);
@@ -93,7 +89,7 @@
       align-items: center;
       justify-content: center;
       gap: 7px;
-      min-height: 48px;
+      min-height: 46px;
       padding: 10px 14px;
       border-radius: var(--radius-sm);
       border: 2px solid transparent;
@@ -101,24 +97,22 @@
       font-size: 0.9rem;
       cursor: pointer;
       user-select: none;
-      transition: transform 0.08s ease, background 0.15s ease, opacity 0.15s ease;
+      transition: transform 0.08s ease, opacity 0.15s ease;
       color: var(--text);
       background: var(--surface-2);
     }
-    .btn:active { transform: scale(0.96); }
+    .btn:active { transform: scale(0.97); }
     .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    .btn-sm { min-height: 42px; padding: 8px 12px; font-size: 0.82rem; border-radius: 10px; }
-    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-sm { min-height: 40px; padding: 7px 11px; font-size: 0.82rem; border-radius: 10px; }
+    .btn-primary { background: var(--primary); color: #ffffff; }
     .btn-primary:hover { background: var(--primary-hover); }
-    .btn-success { background: var(--success-dark); color: #fff; }
-    .btn-success:hover { background: #047857; }
+    .btn-success { background: var(--success-dark); color: #ffffff; }
     .btn-warning { background: var(--warning); color: #020617; }
-    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-danger { background: var(--danger); color: #ffffff; }
     .btn-danger:hover { background: var(--danger-dark); }
     .btn-outline { background: transparent; border-color: var(--border-strong); color: var(--text); }
-    .btn-outline.active { background: var(--primary); border-color: var(--primary); color: #fff; }
 
-    /* Top Tab Navigation */
+    /* Navigation */
     .tab-nav {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -133,14 +127,14 @@
       box-shadow: var(--shadow);
     }
     .tab-btn {
-      min-height: 48px;
+      min-height: 46px;
       padding: 8px 6px;
       border-radius: 12px;
       border: 2px solid transparent;
       background: transparent;
       color: var(--text-muted);
       font-weight: 900;
-      font-size: 0.84rem;
+      font-size: 0.82rem;
       cursor: pointer;
       display: flex;
       align-items: center;
@@ -148,7 +142,7 @@
       gap: 5px;
       flex-wrap: wrap;
     }
-    .tab-btn.active { background: var(--primary); color: #fff; }
+    .tab-btn.active { background: var(--primary); color: #ffffff; }
     .badge-count {
       display: inline-flex;
       align-items: center;
@@ -160,128 +154,91 @@
       font-size: 0.72rem;
       font-weight: 900;
       background: rgba(255, 255, 255, 0.22);
-      color: inherit;
     }
     .tab-btn:not(.active) .badge-count { background: var(--surface-2); color: var(--text); }
 
-    /* ==========================================================================
-       HEADER
-       ========================================================================== */
-    .header-top {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
+    /* Header */
+    .header-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
     .brand { display: flex; align-items: center; gap: 12px; }
     .brand-icon {
       width: 44px; height: 44px; border-radius: 14px;
-      background: linear-gradient(135deg, #e11d48, #f97316);
+      background: linear-gradient(135deg, #ef4444, #f59e0b);
       display: flex; align-items: center; justify-content: center;
-      color: #fff; font-size: 1.35rem; font-weight: 900; flex-shrink: 0;
+      color: #ffffff; font-size: 1.35rem; font-weight: 900; flex-shrink: 0;
     }
-    .brand h1 { font-size: 1.28rem; font-weight: 900; letter-spacing: -0.02em; line-height: 1.1; }
+    .brand h1 { font-size: 1.25rem; font-weight: 900; line-height: 1.1; }
     .brand-meta { display: flex; align-items: center; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
     .pill {
-      display: inline-flex; align-items: center; gap: 6px;
+      display: inline-flex; align-items: center; gap: 5px;
       padding: 3px 10px; border-radius: 999px;
-      font-size: 0.75rem; font-weight: 800;
+      font-size: 0.74rem; font-weight: 800;
       background: var(--surface-2); color: var(--text);
     }
     .header-toggles { display: flex; gap: 6px; flex-wrap: wrap; }
-    .header-actions {
-      display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px;
-    }
+    .header-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
     .header-actions .btn { flex: 1 1 170px; }
 
-    /* ==========================================================================
-       ZENTRALE 400M-STOPPUHR
-       ========================================================================== */
+    /* Stoppuhr */
     .stopwatch-card { border-color: var(--primary); }
-    .sw-header {
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;
-    }
+    .sw-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
     .sw-label {
       font-size: 0.78rem; font-weight: 900; text-transform: uppercase;
-      letter-spacing: 0.06em; color: var(--primary); display: flex; align-items: center; gap: 8px;
+      letter-spacing: 0.05em; color: var(--primary); display: flex; align-items: center; gap: 8px;
     }
-    .sw-display {
-      font-size: clamp(2.5rem, 8vw, 3.6rem);
-      font-weight: 900; letter-spacing: -0.03em; line-height: 1; margin-top: 4px;
-    }
+    .sw-display { font-size: clamp(2.4rem, 8vw, 3.5rem); font-weight: 900; line-height: 1; margin-top: 4px; }
+    .sw-controls-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; flex: 1; max-width: 580px; }
+    @media (min-width: 640px) { .sw-controls-grid { grid-template-columns: repeat(4, 1fr); } }
 
     .stagger-banner {
-      margin-top: 12px;
-      padding: 12px 14px;
-      border-radius: var(--radius-sm);
-      background: linear-gradient(90deg, rgba(37, 99, 235, 0.22), rgba(16, 185, 129, 0.18));
-      border: 2px solid var(--primary);
+      margin-top: 12px; padding: 12px 14px; border-radius: var(--radius-sm);
+      background: rgba(37, 99, 235, 0.2); border: 2px solid var(--primary);
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
     }
-    .stagger-countdown-num { font-size: 1.8rem; font-weight: 900; color: var(--warning); }
+    .stagger-countdown-num { font-size: 1.7rem; font-weight: 900; color: var(--warning); }
 
+    .save-session-bar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      background: var(--surface-3); border: 2px solid var(--border);
+      padding: 10px; border-radius: 12px; margin-top: 12px;
+    }
     .sw-section {
       margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);
       display: flex; flex-direction: column; gap: 12px;
     }
     .config-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    .config-label {
-      font-size: 0.76rem; font-weight: 900; text-transform: uppercase;
-      color: var(--text-muted); min-width: 112px;
-    }
+    .config-label { font-size: 0.75rem; font-weight: 900; text-transform: uppercase; color: var(--text-muted); min-width: 112px; }
     .chip-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .chip {
-      min-height: 42px; padding: 6px 12px; border-radius: 10px;
+      min-height: 40px; padding: 6px 12px; border-radius: 10px;
       border: 2px solid var(--border); background: var(--surface-3);
       color: var(--text); font-weight: 800; font-size: 0.84rem; cursor: pointer;
     }
-    .chip.active { background: var(--primary); border-color: var(--primary); color: #fff; }
-    .num-input, .text-input {
-      min-height: 44px; padding: 8px 12px; border-radius: 10px;
-      border: 2px solid var(--border); background: var(--surface-3); color: var(--text);
-      font-weight: 800; font-size: 0.9rem;
-    }
-    .num-input { width: 84px; }
-    .text-input { flex: 1 1 200px; }
-
+    .chip.active { background: var(--primary); border-color: var(--primary); color: #ffffff; }
     .mode-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
     .mode-tab {
-      min-height: 46px; padding: 8px 6px; border-radius: 12px;
+      min-height: 44px; padding: 8px 6px; border-radius: 12px;
       border: 2px solid var(--border); background: var(--surface-3);
       color: var(--text); font-weight: 800; font-size: 0.82rem; cursor: pointer;
-      text-align: center;
     }
-    .mode-tab.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .mode-tab.active { background: var(--primary); border-color: var(--primary); color: #ffffff; }
 
-    .sw-controls-grid {
-      display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px;
+    .num-input, .text-input, .form-control {
+      min-height: 44px; padding: 8px 12px; border-radius: 10px;
+      border: 2px solid var(--border); background: var(--surface-3); color: var(--text);
+      font-weight: 700; font-size: 0.9rem;
     }
-    @media (min-width: 640px) { .sw-controls-grid { grid-template-columns: repeat(4, 1fr); } }
+    .num-input { width: 88px; }
+    .text-input { flex: 1 1 200px; }
+    .form-control { width: 100%; }
 
-    .save-session-bar {
-      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-      background: var(--surface-3); border: 2px solid var(--border);
-      padding: 10px; border-radius: 12px;
-    }
-
-    /* ==========================================================================
-       ATHLETEN-GRID & KACHELN
-       ========================================================================== */
-    .athlete-grid {
-      display: grid; grid-template-columns: 1fr; gap: 14px;
-    }
+    /* Athleten Grid */
+    .athlete-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
     @media (min-width: 640px) { .athlete-grid { grid-template-columns: repeat(2, 1fr); } }
     @media (min-width: 1024px) { .athlete-grid { grid-template-columns: repeat(3, 1fr); } }
 
     .athlete-tile {
-      border-radius: var(--radius);
-      border: 3px solid var(--z1-border);
-      background: var(--z1-bg);
-      padding: 14px;
-      display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
-      box-shadow: var(--shadow);
-      transition: border-color 0.2s ease, background 0.2s ease;
+      border-radius: var(--radius); border: 3px solid var(--z1-border); background: var(--z1-bg);
+      padding: 14px; display: flex; flex-direction: column; gap: 10px; box-shadow: var(--shadow);
     }
     .athlete-tile.z1 { background: var(--z1-bg); border-color: var(--z1-border); }
     .athlete-tile.z2 { background: var(--z2-bg); border-color: var(--z2-border); }
@@ -290,59 +247,41 @@
     .athlete-tile.z5 { background: var(--z5-bg); border-color: var(--z5-border); }
 
     .tile-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-    .tile-name-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .band-tag {
-      padding: 2px 7px; border-radius: 6px; font-size: 0.72rem; font-weight: 900;
-      background: rgba(128, 128, 128, 0.25);
-    }
-    .tile-name { font-size: 1.12rem; font-weight: 900; line-height: 1.15; }
+    .tile-name { font-size: 1.1rem; font-weight: 900; }
     .tile-sub { font-size: 0.74rem; font-weight: 700; color: var(--text-muted); margin-top: 2px; }
-    .icon-btn {
-      min-width: 42px; min-height: 42px; border-radius: 10px; border: 1px solid var(--border);
-      background: rgba(128, 128, 128, 0.14); color: var(--text); cursor: pointer;
-      display: inline-flex; align-items: center; justify-content: center; font-size: 1rem;
-    }
-
     .status-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
-    .dot-live { background: var(--success); animation: pulseLive 1.2s infinite; }
-    .dot-warn { background: var(--warning); }
+    .dot-live { background: var(--success); }
     .dot-off { background: var(--text-muted); }
-    @keyframes pulseLive { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.35); opacity: 0.55; } }
 
     .hr-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
-    .hr-big { font-size: 2.8rem; font-weight: 900; line-height: 0.95; letter-spacing: -0.03em; }
-    .hr-unit { font-size: 0.75rem; font-weight: 800; color: var(--text-muted); margin-left: 3px; }
+    .hr-big { font-size: 2.8rem; font-weight: 900; line-height: 0.95; }
+    .hr-unit { font-size: 0.76rem; font-weight: 800; color: var(--text-muted); margin-left: 3px; }
     .zone-badge {
-      display: inline-block; padding: 3px 9px; border-radius: 8px;
-      font-size: 0.78rem; font-weight: 900; color: #fff; background: var(--z1-badge);
+      display: inline-block; padding: 4px 10px; border-radius: 8px;
+      font-size: 0.78rem; font-weight: 900; color: #ffffff; background: var(--z1-badge);
     }
+    .athlete-tile.z2 .zone-badge { background: var(--z2-badge); }
+    .athlete-tile.z3 .zone-badge { background: var(--z3-badge); }
+    .athlete-tile.z4 .zone-badge { background: var(--z4-badge); }
+    .athlete-tile.z5 .zone-badge { background: var(--z5-badge); }
+
+    .hr-bar-track {
+      width: 100%; height: 8px; border-radius: 999px;
+      background: rgba(148, 163, 184, 0.22); overflow: hidden;
+    }
+    .hr-bar-fill { height: 100%; width: 0%; background: var(--primary); transition: width 0.25s ease; }
 
     .ath-timer-box {
-      background: rgba(0, 0, 0, 0.22);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 10px;
+      background: rgba(0, 0, 0, 0.22); border: 1px solid var(--border);
+      border-radius: 12px; padding: 10px;
     }
     html[data-theme="sunlight"] .ath-timer-box { background: rgba(15, 23, 42, 0.05); }
-    .ath-timer-top {
-      display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      font-size: 0.74rem; font-weight: 800; color: var(--text-muted);
-    }
-    .ath-timer-val { font-size: 1.75rem; font-weight: 900; line-height: 1.1; margin-top: 2px; }
+    .ath-timer-val { font-size: 1.65rem; font-weight: 900; line-height: 1.1; margin-top: 2px; }
     .ath-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
-
-    .rec-box {
-      margin-top: 8px; padding: 8px 10px; border-radius: 10px;
-      background: rgba(16, 185, 129, 0.16); border: 1px solid var(--success);
-      font-size: 0.78rem; font-weight: 800;
-      display: flex; flex-direction: column; gap: 4px;
-    }
-    .rec-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
 
     .splits-mini {
       margin-top: 8px; border-radius: 10px; overflow: hidden;
-      border: 1px solid var(--border); background: rgba(0, 0, 0, 0.14);
-      font-size: 0.74rem;
+      border: 1px solid var(--border); background: rgba(0, 0, 0, 0.14); font-size: 0.74rem;
     }
     html[data-theme="sunlight"] .splits-mini { background: #ffffff; }
     .splits-mini table { width: 100%; border-collapse: collapse; }
@@ -350,220 +289,94 @@
     .splits-mini th:first-child, .splits-mini td:first-child { text-align: left; }
     .splits-mini thead { background: rgba(128, 128, 128, 0.18); font-weight: 900; }
     .splits-mini tr + tr { border-top: 1px solid rgba(128, 128, 128, 0.2); }
-    .splits-mini tr.finish-row { font-weight: 900; background: rgba(16, 185, 129, 0.16); }
 
-    /* ==========================================================================
-       HISTORIE & PROFILE
-       ========================================================================== */
+    /* Historie & Profile */
     .history-item {
-      border: 2px solid var(--border);
-      border-radius: var(--radius-sm);
-      background: var(--surface-3);
-      overflow: hidden;
+      border: 2px solid var(--border); border-radius: var(--radius-sm);
+      background: var(--surface-3); overflow: hidden;
     }
     .history-head {
-      padding: 14px;
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
-      cursor: pointer;
+      padding: 14px; display: flex; flex-wrap: wrap; align-items: center;
+      justify-content: space-between; gap: 10px; cursor: pointer;
     }
-    .history-body {
-      padding: 14px;
-      border-top: 1px solid var(--border);
-      background: var(--surface);
+    .history-body { padding: 14px; border-top: 1px solid var(--border); background: var(--surface); }
+    .sparkline-box {
+      margin-top: 10px; padding: 10px; border-radius: 12px;
+      background: var(--surface-3); border: 1px solid var(--border);
     }
     .profile-card {
-      border: 2px solid var(--border);
-      border-radius: var(--radius-sm);
-      background: var(--surface-3);
-      padding: 12px;
+      border: 2px solid var(--border); border-radius: var(--radius-sm);
+      background: var(--surface-3); padding: 12px;
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
     }
-    .table-wrap { overflow-x: auto; border-radius: 12px; border: 1px solid var(--border); }
+    .table-wrap { overflow-x: auto; border-radius: 10px; border: 1px solid var(--border); }
     .log-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; white-space: nowrap; }
     .log-table th, .log-table td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--border); }
     .log-table th:first-child, .log-table td:first-child { text-align: left; }
     .log-table thead { background: var(--surface-2); font-weight: 900; font-size: 0.72rem; text-transform: uppercase; }
 
-    /* ==========================================================================
-       MODALS & GATT-DIAGNOSE & TOASTS
-       ========================================================================== */
+    /* Modals & GATT */
     .modal-backdrop {
-      position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.76);
-      display: flex; align-items: center; justify-content: center; padding: 14px;
+      position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.78);
+      display: flex; align-items: center; justify-content: center; padding: 12px;
     }
     .modal-box {
       width: 100%; max-width: 440px; background: var(--surface);
       border: 2px solid var(--border-strong); border-radius: var(--radius);
-      padding: 18px; box-shadow: var(--shadow);
+      padding: 16px; box-shadow: var(--shadow);
     }
     .gatt-modal-box {
-      max-width: 680px;
-      max-height: 92vh;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      overflow-y: auto;
+      max-width: 680px; max-height: 92vh; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 10px;
     }
-    .gatt-results-scroll {
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      padding-right: 4px;
-      max-height: 32vh;
-    }
-    .cl831-box {
-      border: 2px solid var(--warning);
-      border-radius: 12px;
-      background: rgba(245, 158, 11, 0.08);
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .cl831-log {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 0.74rem;
-      line-height: 1.45;
-      background: #020617;
-      color: #e2e8f0;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px;
-      max-height: 220px;
-      overflow-y: auto;
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-    html[data-theme="sunlight"] .cl831-log {
-      background: #f8fafc;
-      color: #0f172a;
-    }
-    .cl831-sessions {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      max-height: 220px;
-      overflow-y: auto;
-      padding-right: 4px;
-    }
-    .cl831-session-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 8px 10px;
-      border-radius: 10px;
-      background: var(--surface-3);
-      border: 1px solid var(--border);
-      font-size: 0.8rem;
-      flex-wrap: wrap;
-    }
-    .cl831-session-row.imported {
-      border-color: var(--success);
-      background: rgba(16, 185, 129, 0.1);
-    }
-    .cl831-filter-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-      font-size: 0.78rem;
-      font-weight: 800;
-      padding: 6px 10px;
-      border-radius: 10px;
-      background: var(--surface-3);
-      border: 1px solid var(--border);
-    }
-    .cl831-filter-bar label {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      cursor: pointer;
-    }
-    .cl831-progress-wrap {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      padding: 10px;
-      border-radius: 10px;
-      background: rgba(37, 99, 235, 0.14);
-      border: 1px solid var(--primary);
-    }
-    .cl831-progress-track {
-      width: 100%;
-      height: 8px;
-      border-radius: 999px;
-      background: var(--surface-2);
-      overflow: hidden;
-    }
-    .cl831-progress-fill {
-      height: 100%;
-      width: 0%;
-      background: var(--success);
-      transition: width 0.2s ease;
-    }
-    .sparkline-box {
-      margin-top: 10px;
-      padding: 10px;
-      border-radius: 12px;
-      background: var(--surface-3);
-      border: 1px solid var(--border);
-    }
-    .sparkline-stats {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 8px;
+    .icon-btn {
+      min-width: 40px; min-height: 40px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--surface-2); color: var(--text); cursor: pointer; font-weight: 900;
     }
     .gatt-status-box {
-      padding: 10px 12px;
-      border-radius: 10px;
-      background: var(--surface-3);
-      border: 1px solid var(--border);
-      font-size: 0.84rem;
-      font-weight: 800;
+      padding: 10px 12px; border-radius: 10px; background: var(--surface-3);
+      border: 1px solid var(--border); font-size: 0.84rem; font-weight: 800;
     }
-    .gatt-status-box.error {
-      border-color: var(--danger);
-      color: var(--danger);
-      background: rgba(225, 29, 72, 0.12);
-    }
-    .gatt-status-box.ok {
-      border-color: var(--success);
-      background: rgba(16, 185, 129, 0.12);
-    }
+    .gatt-status-box.ok { border-color: var(--success); background: rgba(16, 185, 129, 0.12); }
+    .gatt-status-box.error { border-color: var(--danger); color: var(--danger); background: rgba(239, 68, 68, 0.12); }
+    .gatt-results-scroll { display: flex; flex-direction: column; gap: 8px; max-height: 28vh; overflow-y: auto; }
     .gatt-service-card {
-      border: 2px solid var(--border);
-      border-radius: 12px;
-      background: var(--surface-3);
-      padding: 10px 12px;
+      border: 2px solid var(--border); border-radius: 12px; background: var(--surface-3); padding: 10px 12px;
     }
-    .gatt-service-card.custom {
-      border-color: var(--warning);
-      background: rgba(245, 158, 11, 0.12);
-    }
-    .gatt-char-row {
-      margin-top: 8px;
-      padding-top: 8px;
-      border-top: 1px solid var(--border);
-      font-size: 0.78rem;
-    }
-    .gatt-uuid {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 0.74rem;
-      word-break: break-all;
-      color: var(--text-muted);
-    }
+    .gatt-service-card.custom { border-color: var(--warning); background: rgba(245, 158, 11, 0.1); }
+    .gatt-char-row { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 0.78rem; }
+    .gatt-uuid { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.73rem; word-break: break-all; color: var(--text-muted); }
 
-    .form-group { margin-bottom: 12px; }
-    .form-group label { display: block; font-size: 0.75rem; font-weight: 800; text-transform: uppercase; color: var(--text-muted); margin-bottom: 5px; }
-    .form-control {
-      width: 100%; min-height: 46px; padding: 10px 12px; border-radius: 10px;
-      border: 2px solid var(--border); background: var(--surface-3); color: var(--text);
-      font-weight: 700; font-size: 0.92rem;
+    .cl831-box {
+      border: 2px solid var(--warning); border-radius: 12px;
+      background: rgba(245, 158, 11, 0.08); padding: 12px;
+      display: flex; flex-direction: column; gap: 10px;
     }
+    .cl831-filter-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      font-size: 0.78rem; font-weight: 800; padding: 6px 10px;
+      border-radius: 10px; background: var(--surface-3); border: 1px solid var(--border);
+    }
+    .cl831-filter-bar label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+    .cl831-progress-wrap {
+      display: flex; flex-direction: column; gap: 6px; padding: 10px;
+      border-radius: 10px; background: rgba(37, 99, 235, 0.14); border: 1px solid var(--primary);
+    }
+    .cl831-progress-track { width: 100%; height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+    .cl831-progress-fill { height: 100%; width: 0%; background: var(--success); transition: width 0.2s ease; }
+    .cl831-sessions { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+    .cl831-session-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      padding: 8px 10px; border-radius: 10px; background: var(--surface-3); border: 1px solid var(--border); font-size: 0.8rem;
+    }
+    .cl831-session-row.imported { border-color: var(--success); background: rgba(16, 185, 129, 0.1); }
+    .cl831-log {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.74rem; line-height: 1.45; background: #020617; color: #e2e8f0;
+      border: 1px solid var(--border); border-radius: 10px; padding: 10px;
+      max-height: 200px; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+    }
+    html[data-theme="sunlight"] .cl831-log { background: #f8fafc; color: #0f172a; }
 
     .toast-container {
       position: fixed; bottom: 14px; right: 14px; left: 14px; z-index: 120;
@@ -580,7 +393,7 @@
     .toast.danger { border-left-color: var(--danger); }
 
     .empty-state {
-      text-align: center; padding: 30px 16px; border: 2px dashed var(--border-strong);
+      text-align: center; padding: 28px 16px; border: 2px dashed var(--border-strong);
       border-radius: var(--radius); background: var(--surface);
     }
   </style>
@@ -588,22 +401,18 @@
 <body>
   <div class="app-container">
 
-    <!-- =================================================================== -->
-    <!-- TOP TAB-NAVIGATION                                                  -->
-    <!-- =================================================================== -->
+    <!-- TOP TAB-NAVIGATION -->
     <nav class="tab-nav" aria-label="Hauptnavigation">
-      <button id="tabBtnLive" class="tab-btn active" onclick="switchTab('live')">⏱ Live &amp; Stoppuhr</button>
-      <button id="tabBtnHistory" class="tab-btn" onclick="switchTab('history')">
+      <button type="button" id="tabBtnLive" class="tab-btn active" onclick="switchTab('live')">⏱ Live &amp; Stoppuhr</button>
+      <button type="button" id="tabBtnHistory" class="tab-btn" onclick="switchTab('history')">
         📋 Historie <span id="historyBadge" class="badge-count tabular">0</span>
       </button>
-      <button id="tabBtnProfiles" class="tab-btn" onclick="switchTab('profiles')">
+      <button type="button" id="tabBtnProfiles" class="tab-btn" onclick="switchTab('profiles')">
         👤 Profile &amp; Backup <span id="profilesBadge" class="badge-count tabular">0</span>
       </button>
     </nav>
 
-    <!-- =================================================================== -->
-    <!-- HEADER (immer sichtbar)                                             -->
-    <!-- =================================================================== -->
+    <!-- HEADER -->
     <header class="card">
       <div class="header-top">
         <div class="brand">
@@ -617,91 +426,80 @@
           </div>
         </div>
         <div class="header-toggles">
-          <button id="themeToggleBtn" class="btn btn-sm btn-outline" onclick="toggleTheme()">☀️ Sonnenlicht</button>
-          <button class="btn btn-sm btn-outline" onclick="openGattModal()">🔍 GATT-Diagnose</button>
+          <button type="button" id="themeToggleBtn" class="btn btn-sm btn-outline" onclick="toggleTheme()">☀️ Sonnenlicht</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick="openGattModal()">🔍 GATT-Diagnose</button>
         </div>
       </div>
 
       <div class="header-actions">
-        <button class="btn btn-primary" onclick="connectBleSensor()">+ BLE-Sensor verbinden</button>
-        <button class="btn btn-success" onclick="reconnectLastSensors()">🔄 Letzte Sensoren wiederverbinden</button>
-        <button id="demoBtn" class="btn btn-outline" onclick="toggleDemoMode()">▶ Demo-Modus (3 Läufer)</button>
+        <button type="button" class="btn btn-primary" onclick="connectBleSensor()">+ BLE-Sensor verbinden</button>
+        <button type="button" class="btn btn-success" onclick="reconnectLastSensors()">🔄 Letzte Sensoren wiederverbinden</button>
+        <button type="button" id="demoBtn" class="btn btn-outline" onclick="toggleDemoMode()">▶ Demo-Modus (3 Läufer)</button>
       </div>
     </header>
 
-    <!-- =================================================================== -->
-    <!-- TAB 1: LIVE & STOPPUHR                                              -->
-    <!-- =================================================================== -->
+    <!-- TAB 1: LIVE & STOPPUHR -->
     <div id="viewLive" style="display:flex; flex-direction:column; gap:14px;">
-
-      <!-- Zentrale 400m-Stoppuhr -->
       <section class="card stopwatch-card">
         <div class="sw-header">
           <div>
             <div class="sw-label">
               <span>400m-Bahn Stoppuhr</span>
-              <span id="swStatePill" class="pill">Bereit</span>
+              <span id="swStatePill" class="pill">BEREIT</span>
             </div>
             <div id="masterStopwatch" class="sw-display tabular">00:00.00</div>
           </div>
-
-          <div class="sw-controls-grid" style="flex:1; max-width:620px;">
-            <button id="mainStartBtn" class="btn btn-success" onclick="handleMainStart()">▶ Start</button>
-            <button class="btn btn-danger" onclick="handleMainStop()">⏹ Stopp</button>
-            <button class="btn btn-primary" onclick="splitAllRunning()">⏱ Split Alle</button>
-            <button class="btn btn-outline" onclick="requestResetAll()">↺ Reset</button>
+          <div class="sw-controls-grid">
+            <button type="button" class="btn btn-success" onclick="handleMainStart()">▶ Start</button>
+            <button type="button" class="btn btn-danger" onclick="handleMainStop()">⏹ Stopp</button>
+            <button type="button" class="btn btn-primary" onclick="splitAllRunning()">⏱ Split Alle</button>
+            <button type="button" class="btn btn-outline" onclick="requestResetAll()">↺ Reset</button>
           </div>
         </div>
 
-        <!-- Auto-Versatz Countdown -->
         <div id="staggerBanner" class="stagger-banner hidden">
           <div>
-            <div style="font-size:0.76rem; font-weight:900; text-transform:uppercase;">Nächster Auto-Versatz Start:</div>
-            <div id="staggerNextName" style="font-size:1.1rem; font-weight:900;">–</div>
+            <div style="font-size:0.75rem; font-weight:900; text-transform:uppercase;">Nächster Auto-Versatz Start:</div>
+            <div id="staggerNextName" style="font-size:1.05rem; font-weight:900;">–</div>
           </div>
-          <div style="display:flex; align-items:center; gap:12px;">
-            <div id="staggerCountdownVal" class="stagger-countdown-num tabular">00.0 s</div>
-            <button class="btn btn-sm btn-danger" onclick="cancelStaggerQueue()">Abbrechen</button>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <div id="staggerCountdownVal" class="stagger-countdown-num tabular">0.0 s</div>
+            <button type="button" class="btn btn-sm btn-danger" onclick="cancelStaggerQueue()">Abbrechen</button>
           </div>
         </div>
 
-        <!-- Einheit speichern -->
-        <div class="save-session-bar" style="margin-top:12px;">
+        <div class="save-session-bar">
           <input id="sessionTitleInput" class="text-input" type="text" maxlength="60" placeholder="Einheit-Titel (z. B. 4×400m Tempolauf)" />
-          <button class="btn btn-success" onclick="saveCurrentSessionToHistory()">💾 Einheit in Historie speichern</button>
+          <button type="button" class="btn btn-success" onclick="saveCurrentSessionToHistory()">💾 Einheit in Historie speichern</button>
         </div>
 
         <div class="sw-section">
-          <!-- Startmodus -->
           <div>
             <div class="config-label" style="margin-bottom:6px;">Startmodus</div>
             <div class="mode-tabs">
-              <button id="modeMass" class="mode-tab active" onclick="setStartMode('mass')">Massenstart</button>
-              <button id="modeManual" class="mode-tab" onclick="setStartMode('manual')">Einzelstart</button>
-              <button id="modeStagger" class="mode-tab" onclick="setStartMode('stagger')">Auto-Versatz</button>
+              <button type="button" id="modeMass" class="mode-tab active" onclick="setStartMode('mass')">Massenstart</button>
+              <button type="button" id="modeManual" class="mode-tab" onclick="setStartMode('manual')">Einzelstart</button>
+              <button type="button" id="modeStagger" class="mode-tab" onclick="setStartMode('stagger')">Auto-Versatz</button>
             </div>
           </div>
 
-          <!-- Auto-Versatz Sekunden -->
           <div id="staggerConfigRow" class="config-row hidden">
             <span class="config-label">Versatz (Sek.):</span>
             <div class="chip-group">
-              <button class="chip stagger-chip" data-sec="5" onclick="setStaggerSeconds(5)">5 s</button>
-              <button class="chip stagger-chip active" data-sec="10" onclick="setStaggerSeconds(10)">10 s</button>
-              <button class="chip stagger-chip" data-sec="15" onclick="setStaggerSeconds(15)">15 s</button>
-              <button class="chip stagger-chip" data-sec="30" onclick="setStaggerSeconds(30)">30 s</button>
+              <button type="button" class="chip stagger-chip" data-sec="5" onclick="setStaggerSeconds(5)">5 s</button>
+              <button type="button" class="chip stagger-chip active" data-sec="10" onclick="setStaggerSeconds(10)">10 s</button>
+              <button type="button" class="chip stagger-chip" data-sec="15" onclick="setStaggerSeconds(15)">15 s</button>
               <input id="customStaggerInput" class="num-input tabular" type="number" min="2" max="120" value="10" onchange="setStaggerSeconds(Number(this.value))" />
             </div>
           </div>
 
-          <!-- Distanz & Split -->
           <div class="config-row">
             <span class="config-label">Gesamtdistanz:</span>
             <div class="chip-group">
-              <button class="chip total-chip" data-m="200" onclick="setTotalDist(200)">200 m</button>
-              <button class="chip total-chip active" data-m="400" onclick="setTotalDist(400)">400 m</button>
-              <button class="chip total-chip" data-m="800" onclick="setTotalDist(800)">800 m</button>
-              <button class="chip total-chip" data-m="1000" onclick="setTotalDist(1000)">1000 m</button>
+              <button type="button" class="chip total-chip" data-m="200" onclick="setTotalDist(200)">200 m</button>
+              <button type="button" class="chip total-chip active" data-m="400" onclick="setTotalDist(400)">400 m</button>
+              <button type="button" class="chip total-chip" data-m="800" onclick="setTotalDist(800)">800 m</button>
+              <button type="button" class="chip total-chip" data-m="1000" onclick="setTotalDist(1000)">1000 m</button>
               <input id="customTotalDist" class="num-input tabular" type="number" min="50" max="10000" step="50" value="400" onchange="setTotalDist(Number(this.value))" />
             </div>
           </div>
@@ -709,92 +507,83 @@
           <div class="config-row">
             <span class="config-label">Split-Abschnitt:</span>
             <div class="chip-group">
-              <button class="chip split-chip" data-m="100" onclick="setSplitDist(100)">100 m</button>
-              <button class="chip split-chip active" data-m="200" onclick="setSplitDist(200)">200 m</button>
-              <button class="chip split-chip" data-m="400" onclick="setSplitDist(400)">400 m</button>
+              <button type="button" class="chip split-chip" data-m="100" onclick="setSplitDist(100)">100 m</button>
+              <button type="button" class="chip split-chip active" data-m="200" onclick="setSplitDist(200)">200 m</button>
+              <button type="button" class="chip split-chip" data-m="400" onclick="setSplitDist(400)">400 m</button>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- Athleten-Kacheln -->
       <main>
         <div id="emptyState" class="empty-state">
-          <h2 style="font-size:1.12rem; font-weight:900;">Noch keine Athleten aktiv</h2>
-          <p style="color:var(--text-muted); font-size:0.88rem; margin:8px auto 16px; max-width:480px;">
-            Verbinde deine <strong>Sportstech sPulse</strong> Armbänder per Bluetooth oder starte den <strong>Demo-Modus</strong> zum sofortigen Testen.
+          <h2 style="font-size:1.1rem; font-weight:900;">Noch keine Athleten aktiv</h2>
+          <p style="color:var(--text-muted); font-size:0.86rem; margin:8px auto 14px; max-width:460px;">
+            Verbinde deine <strong>Sportstech sPulse (CL831)</strong> Sensoren per Bluetooth oder starte den <strong>Demo-Modus</strong>.
           </p>
           <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap;">
-            <button class="btn btn-primary" onclick="connectBleSensor()">+ BLE-Sensor verbinden</button>
-            <button class="btn btn-outline" onclick="toggleDemoMode()">▶ Demo-Modus starten</button>
+            <button type="button" class="btn btn-primary" onclick="connectBleSensor()">+ BLE-Sensor verbinden</button>
+            <button type="button" class="btn btn-outline" onclick="toggleDemoMode()">▶ Demo-Modus starten</button>
           </div>
         </div>
         <div id="athleteGrid" class="athlete-grid hidden"></div>
       </main>
     </div>
 
-    <!-- =================================================================== -->
-    <!-- TAB 2: HISTORIE                                                     -->
-    <!-- =================================================================== -->
+    <!-- TAB 2: HISTORIE -->
     <section id="viewHistory" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
       <div class="card">
-        <h2 style="font-size:1.18rem; font-weight:900;">Trainingshistorie</h2>
+        <h2 style="font-size:1.16rem; font-weight:900;">Trainingshistorie</h2>
         <p style="font-size:0.84rem; color:var(--text-muted); margin-top:4px;">
-          Alle lokal gespeicherten Einheiten inklusive Zeiten, Pace und 60s/120s Erholungspuls (HRR).
+          Gespeicherte Stoppuhr-Einheiten und direkt importierte CL831-Speichereinheiten inklusive SVG-Herzfrequenzkurve.
         </p>
       </div>
       <div id="historyList" style="display:flex; flex-direction:column; gap:10px;"></div>
     </section>
 
-    <!-- =================================================================== -->
-    <!-- TAB 3: PROFILE & BACKUP                                             -->
-    <!-- =================================================================== -->
+    <!-- TAB 3: PROFILE & BACKUP -->
     <section id="viewProfiles" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
-      <!-- Gespeicherte Profile -->
       <div class="card">
-        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px;">
-          <div>
-            <h2 style="font-size:1.18rem; font-weight:900;">Läufer ↔ Sensor-Profile</h2>
-            <p style="font-size:0.84rem; color:var(--text-muted);">Bekannte Sensoren werden automatisch dem gespeicherten Läufer zugeordnet.</p>
-          </div>
-          <button class="btn btn-sm btn-primary" onclick="openProfileModal(null)">+ Neues Profil</button>
-        </div>
-        <div id="profilesList" style="display:flex; flex-direction:column; gap:10px;"></div>
+        <h2 style="font-size:1.16rem; font-weight:900; margin-bottom:10px;">Athleten-Profile</h2>
+        <form onsubmit="addProfileForm(event)" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
+          <input id="newProfName" class="text-input" type="text" required maxlength="28" placeholder="Name (z. B. Lukas)" />
+          <input id="newProfMaxHr" class="num-input tabular" type="number" min="120" max="230" value="190" title="Max-HF" />
+          <input id="newProfRestHr" class="num-input tabular" type="number" min="35" max="110" value="60" title="Ruhe-HF" />
+          <button type="submit" class="btn btn-primary">+ Profil anlegen</button>
+        </form>
+        <div id="profilesList" style="display:flex; flex-direction:column; gap:8px;"></div>
       </div>
 
-      <!-- JSON-Backup -->
       <div class="card">
-        <h2 style="font-size:1.15rem; font-weight:900; margin-bottom:6px;">JSON-Backup &amp; Wiederherstellung</h2>
-        <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:14px;">
-          Exportiere oder importiere alle Profile, die Trainingshistorie und Einstellungen als JSON-Datei.
+        <h2 style="font-size:1.14rem; font-weight:900; margin-bottom:6px;">JSON-Backup &amp; Zurücksetzen</h2>
+        <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:12px;">
+          Exportiere oder importiere alle Profile, Einheiten und Einstellungen als <code>trackpulse-backup.json</code>.
         </p>
-        <div style="display:flex; flex-wrap:wrap; gap:10px;">
-          <button class="btn btn-primary" onclick="exportBackupJson()">⬇ Backup exportieren (JSON)</button>
-          <button class="btn btn-outline" onclick="document.getElementById('backupFileInput').click()">⬆ Backup importieren (JSON)</button>
+        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+          <button type="button" class="btn btn-primary" onclick="exportBackupJson()">⬇ Backup exportieren</button>
+          <button type="button" class="btn btn-outline" onclick="document.getElementById('backupFileInput').click()">⬆ Backup importieren</button>
+          <button type="button" class="btn btn-danger" onclick="requestResetAllData()">🗑 Alle Daten zurücksetzen</button>
           <input id="backupFileInput" type="file" accept=".json,application/json" class="hidden" onchange="handleBackupImport(event)" />
         </div>
       </div>
 
-      <!-- GATT-Diagnose Karte -->
       <div class="card">
-        <h2 style="font-size:1.15rem; font-weight:900; margin-bottom:6px;">🔍 BLE GATT-Diagnose</h2>
-        <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:14px;">
-          Liest alle Standard- und herstellereigenen Dienste (inkl. Chileaf/sPulse <code>aae28f00-...</code>) eines BLE-Sensors aus.
+        <h2 style="font-size:1.14rem; font-weight:900; margin-bottom:6px;">🔍 BLE GATT-Diagnose &amp; CL831-Speicher</h2>
+        <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:12px;">
+          Liest Standard- und Chileaf-Dienste (<code>aae28f00-...</code>) aus und importiert gespeicherte Einheiten vom Sportstech sPulse.
         </p>
-        <button class="btn btn-primary" onclick="openGattModal()">🔍 GATT-Diagnose öffnen</button>
+        <button type="button" class="btn btn-primary" onclick="openGattModal()">🔍 GATT-Diagnose öffnen</button>
       </div>
     </section>
 
   </div>
 
-  <!-- ===================================================================== -->
-  <!-- MODAL: BLE GATT-DIAGNOSE                                              -->
-  <!-- ===================================================================== -->
+  <!-- MODAL: BLE GATT-DIAGNOSE & CL831 SPEICHER-TEST -->
   <div id="gattModal" class="modal-backdrop hidden">
     <div class="modal-box gatt-modal-box">
       <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:10px;">
         <div>
-          <h3 style="font-size:1.16rem; font-weight:900;">🔍 BLE GATT-Diagnose</h3>
+          <h3 style="font-size:1.15rem; font-weight:900;">🔍 BLE GATT-Diagnose</h3>
           <p style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;">
             Prüft Standard- und herstellereigene Chileaf/sPulse-Dienste.
           </p>
@@ -822,26 +611,24 @@
         <div>
           <h4 style="font-size:0.96rem; font-weight:900;">🧪 Experimenteller CL831 Speicher-Test (Chileaf <code>aae28f00</code>)</h4>
           <p style="font-size:0.78rem; color:var(--text-muted); margin-top:3px;">
-            Testet rein lesend die Chileaf-Protokollbefehle auf Service <code>aae28f00</code> (RX: <code>aae28f02</code>, TX: <code>aae28f01</code>). Bei Sportstech sPulse (CL831) wird geprüft, ob gespeicherte Einheiten abrufbar sind.
+            Liest gespeicherte Einheiten über Service <code>aae28f00</code> (RX: <code>aae28f02</code>, TX: <code>aae28f01</code>) aus und importiert sie in die Historie.
           </p>
         </div>
 
         <div style="display:flex; flex-wrap:wrap; gap:8px;">
-          <button type="button" id="cl831TestBtn" class="btn btn-sm btn-warning" style="flex:1 1 210px;" onclick="runCl831MemoryTest()">🧪 CL831 Speicher abfragen (Read-Only)</button>
+          <button type="button" id="cl831TestBtn" class="btn btn-sm btn-warning" style="flex:1 1 210px;" onclick="runCl831MemoryTest()">📂 CL831 Speicher abfragen (Read-Only)</button>
           <button type="button" id="cl831TimeBtn" class="btn btn-sm btn-primary" onclick="setCl831UtcTime()">🕒 Uhrzeit auf CL831 setzen (UTC)</button>
           <button type="button" class="btn btn-sm btn-outline" onclick="clearCl831Log()">🧹 Log leeren</button>
         </div>
 
-        <!-- Filter für 0x15 Keep-Alive Heartbeat -->
         <div class="cl831-filter-bar">
           <label for="cl831Filter0x15">
             <input id="cl831Filter0x15" type="checkbox" checked onchange="toggleCl831Filter0x15(this.checked)" />
-            <span>0x15 Live-Heartbeat ausblenden</span>
+            <span>0x15-Heartbeat filtern</span>
           </label>
           <span id="cl831FilteredBadge" class="pill tabular">0x15 gefiltert: 0</span>
         </div>
 
-        <!-- Batch-Import Steuerung & Fortschritt -->
         <div id="cl831BatchControls" class="hidden" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
           <button type="button" id="cl831BatchImportBtn" class="btn btn-sm btn-success" style="flex:1 1 220px;" onclick="runCl831BatchImport()">📥 Alle neuen Einheiten importieren</button>
           <button type="button" id="cl831BatchCancelBtn" class="btn btn-sm btn-danger hidden" onclick="cancelCl831BatchImport()">⏹ Abbrechen</button>
@@ -858,64 +645,25 @@
         </div>
 
         <div id="cl831FoundSessions" class="cl831-sessions hidden"></div>
-        <div id="cl831Log" class="cl831-log">Noch keine CL831-Protokolldaten. Starte „🧪 CL831 Speicher abfragen (Read-Only)“.</div>
+        <div id="cl831Log" class="cl831-log">Noch keine CL831-Protokolldaten. Starte „📂 CL831 Speicher abfragen (Read-Only)“.</div>
       </div>
     </div>
   </div>
 
-  <!-- ===================================================================== -->
-  <!-- MODAL: PROFIL BEARBEITEN                                              -->
-  <!-- ===================================================================== -->
-  <div id="profileModal" class="modal-backdrop hidden">
-    <div class="modal-box">
-      <h3 id="profileModalTitle" style="font-size:1.14rem; font-weight:900; margin-bottom:14px;">Profil bearbeiten</h3>
-      <form onsubmit="saveProfileModal(event)">
-        <input type="hidden" id="pmProfileId" />
-        <input type="hidden" id="pmAthleteId" />
-        <div class="form-group">
-          <label for="pmName">Name des Athleten</label>
-          <input id="pmName" class="form-control" type="text" required maxlength="28" placeholder="z. B. Lukas" />
-        </div>
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-          <div class="form-group">
-            <label for="pmBand">Band-Nummer</label>
-            <input id="pmBand" class="form-control" type="text" maxlength="10" placeholder="z. B. 1" />
-          </div>
-          <div class="form-group">
-            <label for="pmHfMax">HFmax (bpm)</label>
-            <input id="pmHfMax" class="form-control tabular" type="number" min="120" max="230" required value="195" />
-          </div>
-        </div>
-        <div id="pmDeviceInfo" style="font-size:0.78rem; color:var(--text-muted); margin-bottom:14px;"></div>
-
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <button type="button" id="pmRemoveBtn" class="btn btn-sm btn-danger" onclick="removeAthleteFromModal()">Entfernen</button>
-          <div style="display:flex; gap:8px;">
-            <button type="button" class="btn btn-sm btn-outline" onclick="closeProfileModal()">Abbrechen</button>
-            <button type="submit" class="btn btn-sm btn-primary">Speichern</button>
-          </div>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- ===================================================================== -->
-  <!-- MODAL: BESTÄTIGUNG (ersetzt confirm/alert)                            -->
-  <!-- ===================================================================== -->
+  <!-- MODAL: BESTÄTIGUNG (ersetzt confirm/alert) -->
   <div id="confirmModal" class="modal-backdrop hidden">
     <div class="modal-box">
       <h3 id="cmTitle" style="font-size:1.12rem; font-weight:900; margin-bottom:8px;">Bestätigung</h3>
-      <p id="cmMessage" style="font-size:0.9rem; color:var(--text-muted); margin-bottom:18px;"></p>
+      <p id="cmMessage" style="font-size:0.9rem; color:var(--text-muted); margin-bottom:16px;"></p>
       <div id="cmButtons" style="display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px;"></div>
     </div>
   </div>
 
-  <!-- Toast-Container -->
   <div id="toastContainer" class="toast-container"></div>
 
   <script>
     /* ==========================================================================
-       1. HILFSFUNKTIONEN (Direkt am Anfang definiert -> keine ReferenceErrors)
+       1. HILFSFUNKTIONEN (Ganz oben definiert -> keine ReferenceErrors)
        ========================================================================== */
     function shortDeviceId(id) {
       if (!id) return '—';
@@ -924,7 +672,7 @@
     }
 
     function escapeHtml(str) {
-      return String(str ?? '')
+      return String(str == null ? '' : str)
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
@@ -1002,14 +750,9 @@
       }, 3400);
     }
 
-    /**
-     * Erzeugt einen Chileaf-Protokoll-Frame:
-     * [0xFF, length, cmd, ...payload, checksum]
-     * mit length = payload.length + 4 und checksum = ((-sum(bytes[0..len-2])) ^ 0x3A) & 0xFF
-     */
-    function chileafBuildFrame(cmd, payload = []) {
-      const length = payload.length + 4;
-      const body = [0xFF, length & 0xFF, cmd & 0xFF, ...payload.map((b) => b & 0xFF)];
+    function chileafBuildFrame(cmd, payloadBytes = []) {
+      const length = payloadBytes.length + 4;
+      const body = [0xFF, length & 0xFF, cmd & 0xFF, ...payloadBytes.map((b) => b & 0xFF)];
       let sum = 0;
       for (let i = 0; i < body.length; i++) sum += body[i];
       const checksum = (((-sum) & 0xFF) ^ 0x3A) & 0xFF;
@@ -1017,7 +760,7 @@
     }
 
     /* ==========================================================================
-       2. KONSTANTEN & GLOBALER STATE
+       2. KONSTANTEN & STATE
        ========================================================================== */
     const MAX_ATHLETES = 10;
     const LS_PROFILES = 'trackpulse_profiles_v1';
@@ -1029,6 +772,7 @@
     const BATTERY_SERVICE_UUID = '0000180f-0000-1000-8000-00805f9b34fb';
     const BATTERY_CHAR_UUID = '00002a19-0000-1000-8000-00805f9b34fb';
     const DEVICE_INFO_UUID = '0000180a-0000-1000-8000-00805f9b34fb';
+    const GENERIC_ACCESS_UUID = '00001800-0000-1000-8000-00805f9b34fb';
     const CHILEAF_CUSTOM_UUID = 'aae28f00-71b5-42a1-8c3c-f9cf6ac969d0';
     const CHILEAF_TX_UUID = 'aae28f01-71b5-42a1-8c3c-f9cf6ac969d0';
     const CHILEAF_RX_UUID = 'aae28f02-71b5-42a1-8c3c-f9cf6ac969d0';
@@ -1048,11 +792,7 @@
         totalDist: 400,
         splitDist: 200,
       },
-      master: {
-        running: false,
-        startPerf: 0,
-        accumulatedMs: 0,
-      },
+      master: { running: false, startPerf: 0, accumulatedMs: 0 },
       staggerQueue: [],
       demoActive: false,
       demoInterval: null,
@@ -1143,11 +883,12 @@
     }
 
     /* ==========================================================================
-       5. BLE HERZFREQUENZ-INTEGRATION & PROFIL-ZUORDNUNG
+       5. BLE HERZFREQUENZ-VERBINDUNG
        ========================================================================== */
-    function getZoneInfo(hr, hfMax) {
-      if (!hr || !hfMax) return { cls: 'z1', label: 'Z1', pct: 0 };
-      const pct = Math.round((hr / hfMax) * 100);
+    function getZoneInfo(hr, maxHr) {
+      const m = Number(maxHr) || 190;
+      if (!hr) return { cls: 'z1', label: 'Z1', pct: 0 };
+      const pct = Math.min(100, Math.round((hr / m) * 100));
       if (pct >= 90) return { cls: 'z5', label: `Z5 (${pct}%)`, pct };
       if (pct >= 80) return { cls: 'z4', label: `Z4 (${pct}%)`, pct };
       if (pct >= 70) return { cls: 'z3', label: `Z3 (${pct}%)`, pct };
@@ -1162,57 +903,50 @@
     }
 
     function findOrCreateProfileForDevice(device) {
-      let profile = state.profiles.find((p) => p.deviceId && p.deviceId === device.id);
-      if (!profile) {
-        const nextNum = state.profiles.length + 1;
-        profile = {
-          profileId: 'prof_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-          name: device.name ? `Läufer ${nextNum}` : `Athlet ${nextNum}`,
-          bandNumber: String(nextNum),
-          hfMax: 195,
+      let prof = state.profiles.find((p) => p.deviceId && p.deviceId === device.id);
+      if (!prof) {
+        const idx = state.profiles.length + 1;
+        prof = {
+          id: 'prof_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          name: device.name ? `${device.name}` : `Athlet ${idx}`,
+          maxHr: 190,
+          restHr: 60,
           deviceId: device.id,
           deviceName: device.name || 'BLE-Sensor',
         };
-        state.profiles.push(profile);
-        saveProfiles();
-      } else {
-        profile.deviceName = device.name || profile.deviceName;
+        state.profiles.push(prof);
         saveProfiles();
       }
-      return profile;
+      return prof;
     }
 
     function createAthleteEntry(profile, device = null, isDemo = false) {
       return {
         id: 'ath_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-        profileId: profile.profileId,
+        profileId: profile.id,
         name: profile.name,
-        bandNumber: profile.bandNumber,
-        hfMax: Number(profile.hfMax) || 195,
+        maxHr: Number(profile.maxHr) || 190,
+        restHr: Number(profile.restHr) || 60,
         deviceId: profile.deviceId || '',
         deviceName: profile.deviceName || (isDemo ? 'Sportstech sPulse (Demo)' : 'BLE-Sensor'),
         device,
         isDemo,
         connected: true,
         hr: 0,
+        hrHistory: [],
         battery: null,
         running: false,
         finished: false,
         startPerf: 0,
         elapsedMs: 0,
         splits: [],
-        recoveryActive: false,
-        recoveryStartPerf: 0,
-        recoveryStartHr: null,
-        hrr60: null,
-        hrr120: null,
       };
     }
 
     async function attachBleDevice(device) {
       const existing = state.athletes.find((a) => a.deviceId === device.id);
       if (existing && existing.connected) {
-        showToast(`${existing.name} (${device.name || 'Sensor'}) ist bereits verbunden.`, 'info');
+        showToast(`${existing.name} ist bereits verbunden.`, 'info');
         return;
       }
       if (!existing && state.athletes.length >= MAX_ATHLETES) {
@@ -1234,7 +968,6 @@
         athlete.connected = true;
       }
 
-      // Optional Akku auslesen
       try {
         const batService = await server.getPrimaryService(BATTERY_SERVICE_UUID);
         const batChar = await batService.getCharacteristic(BATTERY_CHAR_UUID);
@@ -1245,8 +978,12 @@
       await hrChar.startNotifications();
       hrChar.addEventListener('characteristicvaluechanged', (ev) => {
         try {
-          athlete.hr = parseHeartRateValue(ev.target.value);
+          const bpm = parseHeartRateValue(ev.target.value);
+          athlete.hr = bpm;
           athlete.connected = true;
+          if (athlete.running && bpm >= 30 && bpm <= 240) {
+            athlete.hrHistory.push(bpm);
+          }
           updateAthleteCardLive(athlete);
         } catch (_) {}
       });
@@ -1269,8 +1006,19 @@
       }
       try {
         const device = await navigator.bluetooth.requestDevice({
-          filters: [{ services: ['heart_rate'] }],
-          optionalServices: [BATTERY_SERVICE_UUID, DEVICE_INFO_UUID, CHILEAF_CUSTOM_UUID],
+          filters: [
+            { services: ['heart_rate'] },
+            { namePrefix: 'sPulse' },
+            { namePrefix: 'CL831' },
+            { namePrefix: 'CL839' },
+          ],
+          optionalServices: [
+            HR_SERVICE_UUID,
+            BATTERY_SERVICE_UUID,
+            DEVICE_INFO_UUID,
+            GENERIC_ACCESS_UUID,
+            CHILEAF_CUSTOM_UUID,
+          ],
         });
         await attachBleDevice(device);
       } catch (err) {
@@ -1285,7 +1033,6 @@
         showToast('Web Bluetooth nicht verfügbar.', 'danger');
         return;
       }
-
       if (typeof navigator.bluetooth.getDevices === 'function') {
         try {
           const devices = await navigator.bluetooth.getDevices();
@@ -1300,19 +1047,47 @@
               } catch (_) {}
             }
             if (count > 0) {
-              showToast(`${count} bekannte(r) Sensor(en) direkt wiederverbunden.`, 'success');
+              showToast(`${count} Sensor(en) wiederverbunden.`, 'success');
               return;
             }
           }
         } catch (_) {}
       }
-
-      showToast('Direktes Wiederverbinden hier eingeschränkt - bitte Sensor im Dialog wählen (Auto-Zuordnung aktiv).', 'info');
+      showToast('Bitte Sensor im Bluetooth-Dialog auswählen.', 'info');
       await connectBleSensor();
     }
 
+    function assignProfileToAthlete(athleteId, profileId) {
+      const ath = state.athletes.find((a) => a.id === athleteId);
+      const prof = state.profiles.find((p) => p.id === profileId);
+      if (!ath || !prof) return;
+      ath.profileId = prof.id;
+      ath.name = prof.name;
+      ath.maxHr = Number(prof.maxHr) || 190;
+      ath.restHr = Number(prof.restHr) || 60;
+      if (ath.deviceId) {
+        prof.deviceId = ath.deviceId;
+        prof.deviceName = ath.deviceName;
+        saveProfiles();
+      }
+      renderAthletesGrid();
+      showToast(`Profil "${prof.name}" zugewiesen.`, 'success');
+    }
+
+    function disconnectAthlete(athleteId) {
+      const ath = state.athletes.find((a) => a.id === athleteId);
+      if (!ath) return;
+      if (ath.device && ath.device.gatt && ath.device.gatt.connected) {
+        try { ath.device.gatt.disconnect(); } catch (_) {}
+      }
+      state.athletes = state.athletes.filter((a) => a.id !== athleteId);
+      renderAthletesGrid();
+      updateBadges();
+      showToast(`${ath.name} entfernt.`, 'info');
+    }
+
     /* ==========================================================================
-       6. DEMO-MODUS (3 simulierte Läufer mit realistischem Live-Puls)
+       6. DEMO-MODUS
        ========================================================================== */
     function toggleDemoMode() {
       if (state.demoActive) {
@@ -1329,40 +1104,40 @@
 
       state.demoActive = true;
       document.getElementById('demoBtn').textContent = '⏹ Demo beenden';
-      const demoSpecs = [
-        { profileId: 'demo_1', name: 'Lukas (Demo)', bandNumber: '1', hfMax: 196, base: 132 },
-        { profileId: 'demo_2', name: 'Mia (Demo)', bandNumber: '2', hfMax: 192, base: 148 },
-        { profileId: 'demo_3', name: 'Jonas (Demo)', bandNumber: '3', hfMax: 200, base: 164 },
+      const specs = [
+        { id: 'demo_1', name: 'Lukas (Demo)', maxHr: 196, restHr: 54, base: 134 },
+        { id: 'demo_2', name: 'Mia (Demo)', maxHr: 192, restHr: 58, base: 148 },
+        { id: 'demo_3', name: 'Jonas (Demo)', maxHr: 200, restHr: 52, base: 162 },
       ];
-
-      demoSpecs.forEach((spec) => {
+      specs.forEach((s) => {
         if (state.athletes.length < MAX_ATHLETES) {
-          const ath = createAthleteEntry({ ...spec, deviceId: spec.profileId, deviceName: 'Sportstech sPulse (Demo)' }, null, true);
-          ath.hr = spec.base;
-          ath.battery = 88;
-          ath._baseHr = spec.base;
+          const ath = createAthleteEntry({ ...s, deviceId: s.id, deviceName: 'Sportstech sPulse (Demo)' }, null, true);
+          ath.hr = s.base;
+          ath.battery = 92;
+          ath._baseHr = s.base;
           state.athletes.push(ath);
         }
       });
 
       renderAthletesGrid();
       updateBadges();
-      showToast('Demo-Modus gestartet (3 Läufer aktiv).', 'success');
+      showToast('Demo-Modus gestartet (3 Läufer).', 'success');
 
       state.demoInterval = setInterval(() => {
         state.demoTick++;
         state.athletes.forEach((a, idx) => {
           if (!a.isDemo) return;
-          const target = a.running ? a.hfMax - 12 : (a.recoveryActive ? Math.max(105, (a._baseHr || 135) - 18) : (a._baseHr || 135));
-          const drift = Math.sin((state.demoTick + idx * 2) * 0.45) * 4;
-          a.hr = Math.round(a.hr + (target - a.hr) * 0.15 + drift * 0.4);
+          const target = a.running ? a.maxHr - 10 : (a._baseHr || 135);
+          const drift = Math.sin((state.demoTick + idx * 2) * 0.5) * 4;
+          a.hr = Math.round(a.hr + (target - a.hr) * 0.16 + drift * 0.4);
+          if (a.running) a.hrHistory.push(a.hr);
           updateAthleteCardLive(a);
         });
       }, 1000);
     }
 
     /* ==========================================================================
-       7. 400M-BAHN-STOPPUHR, SPLITS & 60s/120s ERHOLUNGSPULS (HRR)
+       7. 400M-STOPPUHR & SPEICHERN IN HISTORIE
        ========================================================================== */
     function setStartMode(mode) {
       state.settings.startMode = mode;
@@ -1407,7 +1182,6 @@
       ath.running = true;
       ath.finished = false;
       ath.startPerf = nowPerf - ath.elapsedMs;
-      ath.recoveryActive = false;
     }
 
     function handleMainStart() {
@@ -1415,9 +1189,8 @@
       if (!state.master.running) {
         state.master.running = true;
         state.master.startPerf = now - state.master.accumulatedMs;
-        document.getElementById('swStatePill').textContent = 'Läuft';
+        document.getElementById('swStatePill').textContent = 'LÄUFT';
       }
-
       if (state.settings.startMode === 'mass') {
         state.athletes.forEach((a) => {
           if (!a.finished && !a.running) startAthleteRun(a, now);
@@ -1436,7 +1209,7 @@
           }
         }
       } else {
-        showToast('Einzelstart aktiv: Starte jeden Athleten direkt auf seiner Kachel.', 'info');
+        showToast('Einzelstart aktiv: Starte Athleten direkt auf ihrer Kachel.', 'info');
       }
       renderAthletesGrid();
     }
@@ -1451,11 +1224,11 @@
       if (state.master.running) {
         state.master.accumulatedMs = now - state.master.startPerf;
         state.master.running = false;
-        document.getElementById('swStatePill').textContent = 'Gestoppt';
+        document.getElementById('swStatePill').textContent = 'GESTOPPT';
       }
       cancelStaggerQueue();
       state.athletes.forEach((a) => {
-        if (a.running) finishAthlete(a.id);
+        if (a.running) recordSplit(a.id, true);
       });
       renderAthletesGrid();
     }
@@ -1467,7 +1240,7 @@
       if (!state.master.running) {
         state.master.running = true;
         state.master.startPerf = now - state.master.accumulatedMs;
-        document.getElementById('swStatePill').textContent = 'Läuft';
+        document.getElementById('swStatePill').textContent = 'LÄUFT';
       }
       startAthleteRun(ath, now);
       renderAthletesGrid();
@@ -1483,30 +1256,13 @@
       const prevDist = ath.splits.length ? ath.splits[ath.splits.length - 1].dist : 0;
       const dist = isFinish ? state.settings.totalDist : Math.min(state.settings.totalDist, prevDist + state.settings.splitDist);
 
-      ath.splits.push({
-        dist,
-        lapMs,
-        totalMs,
-        hr: ath.hr || null,
-        isFinish,
-      });
-
+      ath.splits.push({ dist, lapMs, totalMs, hr: ath.hr || null, isFinish });
       if (isFinish) {
         ath.elapsedMs = totalMs;
         ath.running = false;
         ath.finished = true;
-        // Automatisch 60s / 120s Erholungspuls (HRR) starten
-        ath.recoveryActive = true;
-        ath.recoveryStartPerf = now;
-        ath.recoveryStartHr = ath.hr || null;
-        ath.hrr60 = null;
-        ath.hrr120 = null;
       }
       renderAthletesGrid();
-    }
-
-    function finishAthlete(id) {
-      recordSplit(id, true);
     }
 
     function splitAllRunning() {
@@ -1518,7 +1274,7 @@
     function requestResetAll() {
       openConfirmModal(
         'Stoppuhr zurücksetzen?',
-        'Alle aktuellen Laufzeiten, Splits und Erholungsmessungen werden auf 00:00.00 zurückgesetzt.',
+        'Alle aktuellen Laufzeiten und Splits werden auf 00:00.00 zurückgesetzt.',
         [
           { label: 'Abbrechen', cls: 'btn-outline', onClick: closeConfirmModal },
           {
@@ -1529,16 +1285,13 @@
               cancelStaggerQueue();
               state.master = { running: false, startPerf: 0, accumulatedMs: 0 };
               document.getElementById('masterStopwatch').textContent = '00:00.00';
-              document.getElementById('swStatePill').textContent = 'Bereit';
+              document.getElementById('swStatePill').textContent = 'BEREIT';
               state.athletes.forEach((a) => {
                 a.running = false;
                 a.finished = false;
                 a.elapsedMs = 0;
                 a.splits = [];
-                a.recoveryActive = false;
-                a.recoveryStartHr = null;
-                a.hrr60 = null;
-                a.hrr120 = null;
+                a.hrHistory = [];
               });
               renderAthletesGrid();
               showToast('Stoppuhr zurückgesetzt.', 'info');
@@ -1548,18 +1301,47 @@
       );
     }
 
-    /* ==========================================================================
-       8. ANIMATION LOOP (Stoppuhr, Auto-Versatz, 60s/120s HRR)
-       ========================================================================== */
+    function saveCurrentSessionToHistory() {
+      const now = performance.now();
+      const durationMs = state.master.running ? (now - state.master.startPerf) : state.master.accumulatedMs;
+      const titleInput = document.getElementById('sessionTitleInput');
+      const title = (titleInput && titleInput.value.trim()) || `${state.settings.totalDist}m Bahntraining`;
+
+      const athletesData = state.athletes.map((a) => {
+        const ms = a.running ? (now - a.startPerf) : a.elapsedMs;
+        const hrs = a.hrHistory.length ? a.hrHistory : (a.hr ? [a.hr] : []);
+        const avgHr = hrs.length ? Math.round(hrs.reduce((s, v) => s + v, 0) / hrs.length) : null;
+        const maxHr = hrs.length ? Math.max(...hrs) : null;
+        const minHr = hrs.length ? Math.min(...hrs) : null;
+        return { name: a.name, elapsedMs: ms, splits: a.splits, avgHr, maxHr, minHr, hrSamples: hrs };
+      });
+
+      const allHrs = athletesData.flatMap((a) => a.hrSamples || []);
+      const entry = {
+        id: 'sw_' + Date.now(),
+        source: 'stopwatch',
+        dateIso: new Date().toISOString(),
+        title,
+        totalDist: state.settings.totalDist,
+        durationMs,
+        avgHr: allHrs.length ? Math.round(allHrs.reduce((s, v) => s + v, 0) / allHrs.length) : null,
+        maxHr: allHrs.length ? Math.max(...allHrs) : null,
+        minHr: allHrs.length ? Math.min(...allHrs) : null,
+        hrSamples: athletesData.length === 1 ? athletesData[0].hrSamples : allHrs,
+        athletes: athletesData,
+      };
+
+      state.history.unshift(entry);
+      saveHistory();
+      if (titleInput) titleInput.value = '';
+      showToast(`Einheit "${title}" in Historie gespeichert!`, 'success');
+    }
+
     function tickLoop() {
       const now = performance.now();
-
       if (state.master.running) {
-        const ms = now - state.master.startPerf;
-        document.getElementById('masterStopwatch').textContent = formatTime(ms);
+        document.getElementById('masterStopwatch').textContent = formatTime(now - state.master.startPerf);
       }
-
-      // Auto-Versatz Queue prüfen
       if (state.staggerQueue.length > 0) {
         const next = state.staggerQueue[0];
         const remMs = next.triggerPerf - now;
@@ -1576,45 +1358,30 @@
           document.getElementById('staggerCountdownVal').textContent = `${(remMs / 1000).toFixed(1)} s`;
         }
       }
-
-      // Einzelne Athleten-Timer & 60s / 120s Erholungspuls
       state.athletes.forEach((a) => {
         if (a.running) {
           const el = document.getElementById(`athTime_${a.id}`);
           if (el) el.textContent = formatTime(now - a.startPerf);
         }
-        if (a.recoveryActive) {
-          const recSec = Math.floor((now - a.recoveryStartPerf) / 1000);
-          const recEl = document.getElementById(`athRec_${a.id}`);
-          if (recSec >= 60 && a.hrr60 === null) {
-            a.hrr60 = { hr: a.hr, drop: a.recoveryStartHr && a.hr ? a.recoveryStartHr - a.hr : null };
-            renderAthletesGrid();
-          }
-          if (recSec >= 120 && a.hrr120 === null) {
-            a.hrr120 = { hr: a.hr, drop: a.recoveryStartHr && a.hr ? a.recoveryStartHr - a.hr : null };
-            a.recoveryActive = false;
-            renderAthletesGrid();
-          }
-          if (recEl) recEl.textContent = `${recSec} s`;
-        }
       });
-
       requestAnimationFrame(tickLoop);
     }
 
     /* ==========================================================================
-       9. UI RENDERING (LIVE-KACHELN, HISTORIE, PROFILE)
+       8. UI RENDERING (LIVE, HISTORIE, PROFILE)
        ========================================================================== */
     function updateAthleteCardLive(a) {
       const tile = document.getElementById(`tile_${a.id}`);
       if (!tile) return;
-      const z = getZoneInfo(a.hr, a.hfMax);
+      const z = getZoneInfo(a.hr, a.maxHr);
       tile.className = `athlete-tile ${z.cls}`;
       const hrEl = document.getElementById(`hrVal_${a.id}`);
       const zEl = document.getElementById(`zoneVal_${a.id}`);
+      const barEl = document.getElementById(`hrBar_${a.id}`);
       const dotEl = document.getElementById(`dot_${a.id}`);
       if (hrEl) hrEl.textContent = a.hr || '--';
       if (zEl) zEl.textContent = z.label;
+      if (barEl) barEl.style.width = `${z.pct}%`;
       if (dotEl) dotEl.className = `status-dot ${a.connected ? 'dot-live' : 'dot-off'}`;
     }
 
@@ -1632,13 +1399,18 @@
       grid.classList.remove('hidden');
 
       grid.innerHTML = state.athletes.map((a) => {
-        const z = getZoneInfo(a.hr, a.hfMax);
+        const z = getZoneInfo(a.hr, a.maxHr);
         const nowMs = a.running ? (performance.now() - a.startPerf) : a.elapsedMs;
+        const profOpts = state.profiles.map((p) => {
+          const sel = p.id === a.profileId ? 'selected' : '';
+          return `<option value="${escapeHtml(p.id)}" ${sel}>${escapeHtml(p.name)} (Max ${p.maxHr})</option>`;
+        }).join('');
+
         const splitsRows = a.splits.map((s) => `
-          <tr class="${s.isFinish ? 'finish-row' : ''}">
+          <tr>
             <td>${s.isFinish ? '🏁 ' : ''}${s.dist} m</td>
             <td class="tabular">${formatTime(s.lapMs)}</td>
-            <td class="tabular">${formatTime(s.totalMs)}</td>
+            <td class="tabular">${formatPace(s.lapMs, state.settings.splitDist)}</td>
             <td class="tabular">${s.hr ? s.hr + ' bpm' : '–'}</td>
           </tr>
         `).join('');
@@ -1647,16 +1419,15 @@
           <article id="tile_${a.id}" class="athlete-tile ${z.cls}">
             <div class="tile-head">
               <div>
-                <div class="tile-name-row">
+                <div style="display:flex; align-items:center; gap:6px;">
                   <span id="dot_${a.id}" class="status-dot ${a.connected ? 'dot-live' : 'dot-off'}"></span>
-                  <span class="band-tag">#${escapeHtml(a.bandNumber || '–')}</span>
                   <span class="tile-name">${escapeHtml(a.name)}</span>
                 </div>
                 <div class="tile-sub">
-                  ${escapeHtml(a.deviceName)} · HFmax ${a.hfMax}${a.battery !== null ? ` · 🔋 ${a.battery}%` : ''}
+                  ${escapeHtml(a.deviceName)} · Max-HF ${a.maxHr}${a.battery !== null ? ` · 🔋 ${a.battery}%` : ''}
                 </div>
               </div>
-              <button class="icon-btn" onclick="openProfileModal('${a.id}')" title="Bearbeiten">⚙️</button>
+              <button type="button" class="btn btn-sm btn-danger" onclick="disconnectAthlete('${a.id}')" title="Trennen">✕</button>
             </div>
 
             <div class="hr-row">
@@ -1667,11 +1438,47 @@
               <span id="zoneVal_${a.id}" class="zone-badge tabular">${z.label}</span>
             </div>
 
+            <div class="hr-bar-track">
+              <div id="hrBar_${a.id}" class="hr-bar-fill" style="width:${z.pct}%"></div>
+            </div>
+
+            ${state.profiles.length > 0 ? `
+              <select class="form-control" style="min-height:38px; font-size:0.8rem;" onchange="assignProfileToAthlete('${a.id}', this.value)">
+                <option value="">Profil zuordnen…</option>
+                ${profOpts}
+              </select>
+            ` : ''}
+
             <div class="ath-timer-box">
-              <div class="ath-timer-top">
-    function renderCl831SparklineSvg(samples) {
+              <div style="display:flex; justify-content:space-between; font-size:0.74rem; color:var(--text-muted); font-weight:800;">
+                <span>Laufzeit (${state.settings.totalDist} m)</span>
+                <span>${a.finished ? '🏁 Im Ziel' : (a.running ? 'Läuft' : 'Bereit')}</span>
+              </div>
+              <div id="athTime_${a.id}" class="ath-timer-val tabular">${formatTime(nowMs)}</div>
+              <div class="ath-actions">
+                ${!a.running && !a.finished
+                  ? `<button type="button" class="btn btn-sm btn-success" style="grid-column:span 2;" onclick="startSingleAthlete('${a.id}')">▶ Start</button>`
+                  : `<button type="button" class="btn btn-sm btn-primary" ${!a.running ? 'disabled' : ''} onclick="recordSplit('${a.id}', false)">⏱ Split</button>
+                     <button type="button" class="btn btn-sm btn-success" ${!a.running ? 'disabled' : ''} onclick="recordSplit('${a.id}', true)">🏁 Ziel</button>`
+                }
+              </div>
+              ${a.splits.length > 0 ? `
+                <div class="splits-mini">
+                  <table>
+                    <thead><tr><th>Dist</th><th>Runde</th><th>Pace</th><th>HF</th></tr></thead>
+                    <tbody>${splitsRows}</tbody>
+                  </table>
+                </div>
+              ` : ''}
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    function renderSparklineSvg(samples) {
       if (!Array.isArray(samples) || samples.length < 2) {
-        return `<div style="font-size:0.78rem; color:var(--text-muted);">Zu wenige Messpunkte für eine Herzfrequenz-Kurve.</div>`;
+        return `<div style="font-size:0.78rem; color:var(--text-muted);">Keine Verlaufsdaten für Sparkline vorhanden.</div>`;
       }
       const width = 320;
       const height = 74;
@@ -1694,11 +1501,10 @@
         pts.push(`${lastX},${lastY}`);
       }
       const areaPts = `${padX},${height - padY} ${pts.join(' ')} ${lastX},${height - padY}`;
-
       return `
         <svg viewBox="0 0 ${width} ${height}" style="width:100%; height:78px; display:block;" role="img" aria-label="Herzfrequenz-Verlauf">
-          <polygon points="${areaPts}" fill="rgba(225, 29, 72, 0.16)"></polygon>
-          <polyline points="${pts.join(' ')}" fill="none" stroke="#f43f5e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></polyline>
+          <polygon points="${areaPts}" fill="rgba(239, 68, 68, 0.16)"></polygon>
+          <polyline points="${pts.join(' ')}" fill="none" stroke="#ef4444" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></polyline>
         </svg>
       `;
     }
@@ -1706,57 +1512,24 @@
     function renderHistoryView() {
       const list = document.getElementById('historyList');
       if (state.history.length === 0) {
-        list.innerHTML = `<div class="empty-state"><strong>Noch keine gespeicherten Einheiten.</strong><p style="color:var(--text-muted); margin-top:6px; font-size:0.86rem;">Speichere nach einem Lauf die Zeiten über „💾 Einheit in Historie speichern“ oder importiere Einheiten direkt vom CL831-Sensor.</p></div>`;
+        list.innerHTML = `<div class="empty-state"><strong>Noch keine gespeicherten Einheiten.</strong><p style="color:var(--text-muted); margin-top:6px; font-size:0.85rem;">Speichere eine Stoppuhr-Einheit oder importiere Logs direkt vom CL831-Sensor.</p></div>`;
         return;
       }
 
       list.innerHTML = state.history.map((item) => {
         const expanded = state.expandedHistoryIds.has(item.id);
-        const dt = new Date(item.dateIso || item.date).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+        const dt = new Date(item.dateIso || Date.now()).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+        const isCl831 = item.source === 'cl831';
+        const badge = isCl831
+          ? `<span class="pill" style="background:rgba(245, 158, 11, 0.2); border:1px solid var(--warning);">⌚ CL831 Speicher</span>`
+          : `<span class="pill" style="background:rgba(37, 99, 235, 0.2); border:1px solid var(--primary);">⏱ Stoppuhr</span>`;
 
-        if (item.source === 'cl831') {
-          const sampleCount = Array.isArray(item.hrSamples) ? item.hrSamples.length : 0;
-          return `
-            <div class="history-item">
-              <div class="history-head" onclick="toggleHistoryExpand('${item.id}')">
-                <div>
-                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                    <span class="pill" style="background:rgba(245, 158, 11, 0.2); border:1px solid var(--warning); color:var(--text);">⌚ CL831 Speicher</span>
-                    <span style="font-weight:900; font-size:1rem;">${escapeHtml(item.athleteName || item.deviceName || 'sPulse')}</span>
-                  </div>
-                  <div style="font-size:0.78rem; color:var(--text-muted); margin-top:4px;" class="tabular">
-                    ${dt} · Dauer: ${formatTime(item.durationMs)} · Ø ${item.avgHr ?? '–'} bpm · Max ${item.maxHr ?? '–'} · Min ${item.minHr ?? '–'}
-                  </div>
-                </div>
-                <div style="display:flex; gap:8px; align-items:center;">
-                  <button class="btn btn-sm btn-danger" onclick="event.stopPropagation(); deleteHistoryItem('${item.id}')">🗑 Löschen</button>
-                </div>
-              </div>
-              ${expanded ? `
-                <div class="history-body">
-                  <div class="sparkline-box">
-                    <div class="sparkline-stats">
-                      <span class="pill tabular">Ø ${item.avgHr ?? '–'} bpm</span>
-                      <span class="pill tabular">Max ${item.maxHr ?? '–'} bpm</span>
-                      <span class="pill tabular">Min ${item.minHr ?? '–'} bpm</span>
-                      <span class="pill tabular">${sampleCount} Messwerte</span>
-                      <span class="pill">Sensor: ${escapeHtml(item.deviceName || shortDeviceId(item.deviceId))}</span>
-                    </div>
-                    ${renderCl831SparklineSvg(item.hrSamples)}
-                  </div>
-                </div>
-              ` : ''}
-            </div>
-          `;
-        }
-
-        const rows = (item.athletes || []).map((a) => `
+        const athRows = (item.athletes || []).map((a) => `
           <tr>
-            <td><strong>${escapeHtml(a.name)}</strong> (#${escapeHtml(a.bandNumber || '–')})</td>
+            <td><strong>${escapeHtml(a.name)}</strong></td>
             <td class="tabular">${formatTime(a.elapsedMs)}</td>
             <td class="tabular">${formatPace(a.elapsedMs, item.totalDist)}</td>
-            <td class="tabular">${a.hrr60 ? `${a.hrr60.hr} (${a.hrr60.drop !== null ? '-' + a.hrr60.drop : '–'})` : '–'}</td>
-            <td class="tabular">${a.hrr120 ? `${a.hrr120.hr} (${a.hrr120.drop !== null ? '-' + a.hrr120.drop : '–'})` : '–'}</td>
+            <td class="tabular">${a.avgHr ?? '–'} / ${a.maxHr ?? '–'}</td>
           </tr>
         `).join('');
 
@@ -1764,21 +1537,37 @@
           <div class="history-item">
             <div class="history-head" onclick="toggleHistoryExpand('${item.id}')">
               <div>
-                <div style="font-weight:900; font-size:1rem;">${escapeHtml(item.title)}</div>
-                <div style="font-size:0.78rem; color:var(--text-muted);">${dt} · ${item.totalDist} m · ${(item.athletes || []).length} Athlet(en)</div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  ${badge}
+                  <strong style="font-size:1rem;">${escapeHtml(item.title)}</strong>
+                </div>
+                <div style="font-size:0.78rem; color:var(--text-muted); margin-top:4px;" class="tabular">
+                  ${dt} · Dauer: ${formatTime(item.durationMs)} · Ø ${item.avgHr ?? '–'} bpm · Max ${item.maxHr ?? '–'} · Min ${item.minHr ?? '–'}
+                </div>
               </div>
-              <div style="display:flex; gap:8px; align-items:center;">
-                <button class="btn btn-sm btn-danger" onclick="event.stopPropagation(); deleteHistoryItem('${item.id}')">🗑 Löschen</button>
-              </div>
+              <button type="button" class="btn btn-sm btn-danger" onclick="event.stopPropagation(); deleteHistoryItem('${item.id}')">🗑 Löschen</button>
             </div>
             ${expanded ? `
               <div class="history-body">
-                <div class="table-wrap">
-                  <table class="log-table">
-                    <thead><tr><th>Athlet</th><th>Zeit</th><th>Pace</th><th>HRR 60s</th><th>HRR 120s</th></tr></thead>
-                    <tbody>${rows}</tbody>
-                  </table>
-                </div>
+                ${Array.isArray(item.hrSamples) && item.hrSamples.length > 1 ? `
+                  <div class="sparkline-box">
+                    <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+                      <span class="pill tabular">Ø ${item.avgHr ?? '–'} bpm</span>
+                      <span class="pill tabular">Max ${item.maxHr ?? '–'} bpm</span>
+                      <span class="pill tabular">Min ${item.minHr ?? '–'} bpm</span>
+                      <span class="pill tabular">${item.hrSamples.length} Werte</span>
+                    </div>
+                    ${renderSparklineSvg(item.hrSamples)}
+                  </div>
+                ` : ''}
+                ${!isCl831 && (item.athletes || []).length > 0 ? `
+                  <div class="table-wrap" style="margin-top:10px;">
+                    <table class="log-table">
+                      <thead><tr><th>Athlet</th><th>Zeit</th><th>Pace</th><th>Ø / Max HF</th></tr></thead>
+                      <tbody>${athRows}</tbody>
+                    </table>
+                  </div>
+                ` : ''}
               </div>
             ` : ''}
           </div>
@@ -1795,7 +1584,7 @@
     function deleteHistoryItem(id) {
       openConfirmModal(
         'Einheit löschen?',
-        'Diese gespeicherte Trainingseinheit wird dauerhaft aus der Historie entfernt.',
+        'Diese Einheit wird dauerhaft aus der Historie entfernt.',
         [
           { label: 'Abbrechen', cls: 'btn-outline', onClick: closeConfirmModal },
           {
@@ -1813,112 +1602,56 @@
       );
     }
 
-    function renderProfilesView() {
-      const list = document.getElementById('profilesList');
-      if (state.profiles.length === 0) {
-        list.innerHTML = `<div class="empty-state"><strong>Keine Profile gespeichert.</strong><p style="color:var(--text-muted); margin-top:6px; font-size:0.86rem;">Sobald du einen BLE-Sensor verbindest, wird automatisch ein Profil angelegt.</p></div>`;
-        return;
-      }
-
-      list.innerHTML = state.profiles.map((p) => `
-        <div class="profile-card">
-          <div>
-            <div style="font-weight:900;">#${escapeHtml(p.bandNumber || '–')} ${escapeHtml(p.name)}</div>
-            <div style="font-size:0.78rem; color:var(--text-muted);">
-              HFmax: ${p.hfMax} bpm · Sensor: ${escapeHtml(p.deviceName || 'Kein Sensor')} (${escapeHtml(shortDeviceId(p.deviceId))})
-            </div>
-          </div>
-          <div style="display:flex; gap:8px;">
-            <button class="btn btn-sm btn-outline" onclick="openProfileModal(null, '${p.profileId}')">✏️ Bearbeiten</button>
-            <button class="btn btn-sm btn-danger" onclick="deleteProfile('${p.profileId}')">🗑</button>
-          </div>
-        </div>
-      `).join('');
-    }
-
-    function deleteProfile(profileId) {
-      state.profiles = state.profiles.filter((p) => p.profileId !== profileId);
+    /* ==========================================================================
+       9. PROFILE & JSON-BACKUP
+       ========================================================================== */
+    function addProfileForm(ev) {
+      ev.preventDefault();
+      const nameEl = document.getElementById('newProfName');
+      const maxEl = document.getElementById('newProfMaxHr');
+      const restEl = document.getElementById('newProfRestHr');
+      const name = nameEl.value.trim();
+      if (!name) return;
+      state.profiles.push({
+        id: 'prof_' + Date.now(),
+        name,
+        maxHr: Number(maxEl.value) || 190,
+        restHr: Number(restEl.value) || 60,
+        deviceId: '',
+        deviceName: '',
+      });
+      nameEl.value = '';
       saveProfiles();
       renderProfilesView();
+      renderAthletesGrid();
+      showToast(`Profil "${name}" angelegt.`, 'success');
+    }
+
+    function deleteProfile(id) {
+      state.profiles = state.profiles.filter((p) => p.id !== id);
+      saveProfiles();
+      renderProfilesView();
+      renderAthletesGrid();
       showToast('Profil gelöscht.', 'info');
     }
 
-    /* ==========================================================================
-       10. PROFIL-MODAL & JSON-BACKUP
-       ========================================================================== */
-    function openProfileModal(athleteId = null, profileId = null) {
-      const ath = athleteId ? state.athletes.find((a) => a.id === athleteId) : null;
-      const prof = profileId ? state.profiles.find((p) => p.profileId === profileId) : (ath ? state.profiles.find((p) => p.profileId === ath.profileId) : null);
-
-      document.getElementById('pmAthleteId').value = ath ? ath.id : '';
-      document.getElementById('pmProfileId').value = prof ? prof.profileId : '';
-      document.getElementById('pmName').value = ath ? ath.name : (prof ? prof.name : '');
-      document.getElementById('pmBand').value = ath ? ath.bandNumber : (prof ? prof.bandNumber : '');
-      document.getElementById('pmHfMax').value = ath ? ath.hfMax : (prof ? prof.hfMax : 195);
-      document.getElementById('pmDeviceInfo').textContent = (ath || prof)?.deviceId
-        ? `Sensor-ID: ${shortDeviceId((ath || prof).deviceId)}`
-        : 'Kein BLE-Sensor zugeordnet';
-      document.getElementById('pmRemoveBtn').classList.toggle('hidden', !ath);
-      document.getElementById('profileModal').classList.remove('hidden');
-    }
-
-    function closeProfileModal() {
-      document.getElementById('profileModal').classList.add('hidden');
-    }
-
-    function saveProfileModal(ev) {
-      ev.preventDefault();
-      const athId = document.getElementById('pmAthleteId').value;
-      const profId = document.getElementById('pmProfileId').value;
-      const name = document.getElementById('pmName').value.trim();
-      const bandNumber = document.getElementById('pmBand').value.trim();
-      const hfMax = Number(document.getElementById('pmHfMax').value) || 195;
-
-      if (athId) {
-        const ath = state.athletes.find((a) => a.id === athId);
-        if (ath) {
-          ath.name = name;
-          ath.bandNumber = bandNumber;
-          ath.hfMax = hfMax;
-        }
+    function renderProfilesView() {
+      const list = document.getElementById('profilesList');
+      if (state.profiles.length === 0) {
+        list.innerHTML = `<div class="empty-state"><strong>Noch keine Profile angelegt.</strong></div>`;
+        return;
       }
-
-      if (profId) {
-        const prof = state.profiles.find((p) => p.profileId === profId);
-        if (prof) {
-          prof.name = name;
-          prof.bandNumber = bandNumber;
-          prof.hfMax = hfMax;
-        }
-      } else if (!athId) {
-        state.profiles.push({
-          profileId: 'prof_' + Date.now(),
-          name,
-          bandNumber,
-          hfMax,
-          deviceId: '',
-          deviceName: '',
-        });
-      }
-
-      saveProfiles();
-      closeProfileModal();
-      renderAthletesGrid();
-      renderProfilesView();
-      showToast('Profil gespeichert.', 'success');
-    }
-
-    function removeAthleteFromModal() {
-      const athId = document.getElementById('pmAthleteId').value;
-      const ath = state.athletes.find((a) => a.id === athId);
-      if (ath && ath.device && ath.device.gatt && ath.device.gatt.connected) {
-        try { ath.device.gatt.disconnect(); } catch (_) {}
-      }
-      state.athletes = state.athletes.filter((a) => a.id !== athId);
-      closeProfileModal();
-      renderAthletesGrid();
-      updateBadges();
-      showToast('Athlet aus Live-Ansicht entfernt.', 'info');
+      list.innerHTML = state.profiles.map((p) => `
+        <div class="profile-card">
+          <div>
+            <div style="font-weight:900;">${escapeHtml(p.name)}</div>
+            <div style="font-size:0.78rem; color:var(--text-muted);" class="tabular">
+              Max-HF: ${p.maxHr} bpm · Ruhe-HF: ${p.restHr || 60} bpm${p.deviceId ? ` · Sensor: ${escapeHtml(p.deviceName || shortDeviceId(p.deviceId))}` : ''}
+            </div>
+          </div>
+          <button type="button" class="btn btn-sm btn-danger" onclick="deleteProfile('${p.id}')">🗑 Löschen</button>
+        </div>
+      `).join('');
     }
 
     function exportBackupJson() {
@@ -1933,10 +1666,10 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `trackpulse-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = 'trackpulse-backup.json';
       a.click();
       URL.revokeObjectURL(url);
-      showToast('JSON-Backup exportiert.', 'success');
+      showToast('Backup als trackpulse-backup.json exportiert.', 'success');
     }
 
     function handleBackupImport(ev) {
@@ -1964,8 +1697,34 @@
       ev.target.value = '';
     }
 
+    function requestResetAllData() {
+      openConfirmModal(
+        'Alle Daten zurücksetzen?',
+        'Alle gespeicherten Profile, Einheiten und Einstellungen werden dauerhaft gelöscht.',
+        [
+          { label: 'Abbrechen', cls: 'btn-outline', onClick: closeConfirmModal },
+          {
+            label: 'Alles löschen',
+            cls: 'btn-danger',
+            onClick: () => {
+              closeConfirmModal();
+              state.profiles = [];
+              state.history = [];
+              localStorage.removeItem(LS_PROFILES);
+              localStorage.removeItem(LS_HISTORY);
+              localStorage.removeItem(LS_SETTINGS);
+              updateBadges();
+              renderProfilesView();
+              renderHistoryView();
+              showToast('Alle lokalen Daten wurden gelöscht.', 'warning');
+            },
+          },
+        ]
+      );
+    }
+
     /* ==========================================================================
-       11. BLE GATT-DIAGNOSE (Vollständig abgesichert, inkl. aae28f00-...)
+       10. BLE GATT-DIAGNOSE MODAL
        ========================================================================== */
     const GATT_STANDARD_UUIDS = {
       '00001800-0000-1000-8000-00805f9b34fb': 'Generic Access (0x1800)',
@@ -1974,9 +1733,6 @@
       '0000180d-0000-1000-8000-00805f9b34fb': 'Heart Rate Service (0x180D)',
       '0000180f-0000-1000-8000-00805f9b34fb': 'Battery Service (0x180F)',
       'aae28f00-71b5-42a1-8c3c-f9cf6ac969d0': 'Chileaf / Sportstech sPulse Custom Service',
-      '6e400001-b5a3-f393-e0a9-e50e24dcca9e': 'Nordic UART Custom Service',
-      '0000fff0-0000-1000-8000-00805f9b34fb': 'Vendor Custom Service (0xFFF0)',
-      '0000ffe0-0000-1000-8000-00805f9b34fb': 'Vendor Custom Service (0xFFE0)',
     };
 
     const GATT_CHAR_NAMES = {
@@ -2059,35 +1815,35 @@
       }
 
       const optionalServices = [
-        'heart_rate',
-        'battery_service',
-        'device_information',
-        'generic_access',
+        HR_SERVICE_UUID,
+        BATTERY_SERVICE_UUID,
+        DEVICE_INFO_UUID,
+        GENERIC_ACCESS_UUID,
         CHILEAF_CUSTOM_UUID,
-        '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
-        0xfff0,
-        0xffe0,
       ];
 
       const customRaw = document.getElementById('gattCustomUuid')?.value || '';
       if (customRaw.trim()) {
         const parsed = normalizeOptionalUuid(customRaw);
         if (parsed !== null) optionalServices.push(parsed);
-        else showToast('Ungültiges UUID-Format im Eingabefeld (ignoriert).', 'warning');
+        else showToast('Ungültiges UUID-Format ignoriert.', 'warning');
       }
 
-      let device = null;
       try {
         if (scanBtn) scanBtn.disabled = true;
         setGattStatus('Öffne Bluetooth-Auswahl… Bitte Sportstech sPulse auswählen.');
-        device = await navigator.bluetooth.requestDevice({
-          acceptAllDevices: true,
+        const device = await navigator.bluetooth.requestDevice({
+          filters: [
+            { services: ['heart_rate'] },
+            { namePrefix: 'sPulse' },
+            { namePrefix: 'CL831' },
+            { namePrefix: 'CL839' },
+          ],
           optionalServices,
         });
 
-        setGattStatus(`Verbinde mit <strong>${escapeHtml(device.name || 'BLE-Gerät')}</strong> (${escapeHtml(shortDeviceId(device.id))})…`);
+        setGattStatus(`Verbinde mit <strong>${escapeHtml(device.name || 'BLE-Gerät')}</strong>…`);
         const server = await device.gatt.connect();
-
         state.gattDiagDevice = device;
         state.gattDiagServer = server;
         state.cl831RxChar = null;
@@ -2101,7 +1857,7 @@
           updateGattDisconnectButton();
         });
 
-        setGattStatus(`Verbunden. Lese GATT-Dienste und Characteristics aus…`);
+        setGattStatus('Lese GATT-Dienste und Characteristics aus…');
         const services = await server.getPrimaryServices();
         const parsedServices = [];
 
@@ -2109,11 +1865,10 @@
           const svcUuid = String(svc.uuid).toLowerCase();
           const svcObj = {
             uuid: svcUuid,
-            label: GATT_STANDARD_UUIDS[svcUuid] || (isCustomGattService(svcUuid) ? 'Custom / Vendor Service' : 'Standard Service'),
+            label: GATT_STANDARD_UUIDS[svcUuid] || (isCustomGattService(svcUuid) ? 'Custom Service' : 'Standard Service'),
             isCustom: isCustomGattService(svcUuid),
             characteristics: [],
           };
-
           try {
             const chars = await svc.getCharacteristics();
             for (const ch of chars) {
@@ -2134,11 +1889,10 @@
                   textVal = (chUuid === BATTERY_CHAR_UUID && dv.byteLength >= 1)
                     ? `${dv.getUint8(0)} %`
                     : bytesToText(dv);
-                } catch (readErr) {
-                  textVal = `(Lesen blockiert: ${readErr.message || 'Fehler'})`;
+                } catch (_) {
+                  textVal = '(Lesen blockiert)';
                 }
               }
-
               svcObj.characteristics.push({
                 uuid: chUuid,
                 label: GATT_CHAR_NAMES[chUuid] || 'Characteristic',
@@ -2147,8 +1901,8 @@
                 text: textVal,
               });
             }
-          } catch (chErr) {
-            svcObj.error = chErr.message || 'Characteristics nicht lesbar';
+          } catch (e) {
+            svcObj.error = e.message || 'Characteristics nicht lesbar';
           }
           parsedServices.push(svcObj);
         }
@@ -2181,7 +1935,6 @@
             isCustom: false,
             characteristics: [
               { uuid: HR_CHAR_UUID, label: 'Heart Rate Measurement', properties: ['notify'], hex: '', text: '' },
-              { uuid: '00002a38-0000-1000-8000-00805f9b34fb', label: 'Body Sensor Location', properties: ['read'], hex: '02', text: 'Arm/Wrist' },
             ],
           },
           {
@@ -2189,16 +1942,7 @@
             label: 'Battery Service (0x180F)',
             isCustom: false,
             characteristics: [
-              { uuid: BATTERY_CHAR_UUID, label: 'Battery Level', properties: ['read', 'notify'], hex: '5C', text: '92 %' },
-            ],
-          },
-          {
-            uuid: DEVICE_INFO_UUID,
-            label: 'Device Information (0x180A)',
-            isCustom: false,
-            characteristics: [
-              { uuid: '00002a29-0000-1000-8000-00805f9b34fb', label: 'Manufacturer Name', properties: ['read'], hex: '43 68 69 6C 65 61 66', text: 'Chileaf' },
-              { uuid: '00002a24-0000-1000-8000-00805f9b34fb', label: 'Model Number', properties: ['read'], hex: '43 4C 38 33 39', text: 'CL839' },
+              { uuid: BATTERY_CHAR_UUID, label: 'Battery Level', properties: ['read', 'notify'], hex: '64', text: '100 %' },
             ],
           },
           {
@@ -2206,8 +1950,8 @@
             label: 'Chileaf / Sportstech sPulse Custom Service',
             isCustom: true,
             characteristics: [
-              { uuid: 'aae28f01-71b5-42a1-8c3c-f9cf6ac969d0', label: 'Chileaf TX (Notify)', properties: ['notify'], hex: '', text: '' },
-              { uuid: 'aae28f02-71b5-42a1-8c3c-f9cf6ac969d0', label: 'Chileaf RX (Write)', properties: ['write', 'writeNoResp'], hex: '', text: '' },
+              { uuid: CHILEAF_TX_UUID, label: 'Chileaf TX (Notify)', properties: ['notify'], hex: '', text: '' },
+              { uuid: CHILEAF_RX_UUID, label: 'Chileaf RX (Write)', properties: ['write', 'writeNoResp'], hex: '', text: '' },
             ],
           },
         ],
@@ -2250,12 +1994,12 @@
       }).join('');
 
       const lines = [
-        `=== TrackPulse Coach BLE GATT-Diagnose ===`,
+        '=== TrackPulse Coach BLE GATT-Diagnose ===',
         `Gerät: ${result.deviceName}`,
         `ID: ${result.deviceId}`,
         `Zeitpunkt: ${new Date().toLocaleString('de-DE')}`,
         `Dienste gesamt: ${result.services.length} (Custom: ${customCount})`,
-        ``,
+        '',
       ];
       for (const s of result.services) {
         lines.push(`[${s.isCustom ? 'CUSTOM' : 'STANDARD'}] ${s.label} (${s.uuid})`);
@@ -2291,14 +2035,14 @@
         const ok = document.execCommand('copy');
         document.body.removeChild(ta);
         if (ok) {
-          showToast('Diagnose-Bericht in die Zwischenablage kopiert!', 'success');
+          showToast('Diagnose-Bericht kopiert!', 'success');
           return;
         }
       } catch (_) {}
 
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(fullReport)
-          .then(() => showToast('Diagnose-Bericht in die Zwischenablage kopiert!', 'success'))
+          .then(() => showToast('Diagnose-Bericht kopiert!', 'success'))
           .catch(() => showToast('Kopieren fehlgeschlagen.', 'danger'));
       } else {
         showToast('Kopieren fehlgeschlagen.', 'danger');
@@ -2306,12 +2050,11 @@
     }
 
     /* ==========================================================================
-       11b. EXPERIMENTELLER CL831 SPEICHER-TEST (CHILEAF aae28f00)
+       11. EXPERIMENTELLER CL831 SPEICHER-TEST & LOG-IMPORT (0x21 / 0x22)
        ========================================================================== */
     function cl831AppendLog(message) {
       const ts = new Date().toLocaleTimeString('de-DE', { hour12: false });
-      const line = `[${ts}] ${message}`;
-      state.cl831Logs.push(line);
+      state.cl831Logs.push(`[${ts}] ${message}`);
       const logEl = document.getElementById('cl831Log');
       if (logEl) {
         logEl.textContent = state.cl831Logs.join('\n');
@@ -2345,7 +2088,7 @@
 
     function isCl831SessionImported(unixTs, deviceId) {
       return state.history.some(
-        (h) => h.source === 'cl831' && Number(h.cl831Ts) === Number(unixTs) && (!deviceId || h.deviceId === deviceId)
+        (h) => h.source === 'cl831' && Number(h.cl831Timestamp) === Number(unixTs) && (!deviceId || h.deviceId === deviceId)
       );
     }
 
@@ -2381,10 +2124,10 @@
           <div class="cl831-session-row ${imported ? 'imported' : ''}">
             <div>
               <strong class="tabular">${escapeHtml(label)}</strong>
-              ${imported ? '<span class="pill" style="margin-left:6px; background:var(--success-dark); color:#fff;">✅ Importiert</span>' : ''}
+              ${imported ? '<span class="pill" style="margin-left:6px; background:var(--success-dark); color:#ffffff;">✅ Importiert</span>' : ''}
             </div>
             <button type="button" class="btn btn-sm ${imported ? 'btn-outline' : 'btn-success'}" ${state.cl831BatchRunning ? 'disabled' : ''} onclick="fetchAndImportCl831Session(${unixTs})">
-              ${imported ? '🔄 Erneut abrufen' : '📥 Abrufen & Importieren'}
+              📥 Einheit ${escapeHtml(label)} abrufen &amp; importieren (0x22)
             </button>
           </div>
         `;
@@ -2396,7 +2139,6 @@
       const isFrame = bytes.length >= 4 && bytes[0] === 0xFF;
       const cmd = isFrame ? bytes[2] : null;
 
-      // 0x15 Keep-Alive Heartbeat bei aktivem Filter unterdrücken
       if (cmd === 0x15 && state.cl831Filter0x15) {
         state.cl831Filtered0x15Count++;
         updateCl831FilteredBadge();
@@ -2412,7 +2154,6 @@
         const cmdHex = '0x' + cmd.toString(16).padStart(2, '0').toUpperCase();
         info = ` | Frame len=${len} cmd=${cmdHex}`;
 
-        // End-Marker 0xFF 0xFF 0xFF 0xFF erkennen
         let isEndMarker = false;
         for (let i = 3; i <= bytes.length - 4; i++) {
           if (bytes[i] === 0xFF && bytes[i + 1] === 0xFF && bytes[i + 2] === 0xFF && bytes[i + 3] === 0xFF) {
@@ -2422,13 +2163,13 @@
           }
         }
 
-        // Zeitstempel-Suche in 0x21 (HR-Liste) oder 0x24 (RR/HRV-Liste)
         if (cmd === 0x21 || cmd === 0x24) {
           const MIN_TS = 1577836800; // 2020-01-01
           const MAX_TS = 2082758400; // 2036-01-01
           const foundInPacket = [];
           for (let i = 3; i <= bytes.length - 5; i++) {
             const val = ((bytes[i] << 24) >>> 0) + (bytes[i + 1] << 16) + (bytes[i + 2] << 8) + bytes[i + 3];
+            if (val === 0xFFFFFFFF) continue;
             if (val >= MIN_TS && val <= MAX_TS) {
               const dtStr = new Date(val * 1000).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
               if (!state.cl831FoundTimestamps.has(val)) {
@@ -2444,13 +2185,11 @@
           }
         }
 
-        // 0x22 Einzel-Einheit abrufen & sammeln
         if (cmd === 0x22) {
           const fetchCtx = state.cl831ActiveFetch;
           if (isEndMarker) {
             if (fetchCtx) fetchCtx.finish();
           } else if (bytes.length > 4) {
-            // Prüfen, ob Bytes 3..6 ein gültiger Unix-Zeitstempel (2020-2035) sind
             let startIdx = 3;
             if (bytes.length >= 8) {
               const maybeTs = ((bytes[3] << 24) >>> 0) + (bytes[4] << 16) + (bytes[5] << 8) + bytes[6];
@@ -2461,7 +2200,7 @@
             const bpmValues = [];
             for (let i = startIdx; i < bytes.length - 1; i++) {
               const b = bytes[i];
-              if (b >= 30 && b <= 230) bpmValues.push(b);
+              if (b >= 30 && b <= 240) bpmValues.push(b);
             }
             if (bpmValues.length > 0) {
               info += ` | +${bpmValues.length} BPM-Werte`;
@@ -2478,6 +2217,106 @@
 
       cl831AppendLog(`RX (${shortName}): ${hex}${info}`);
     }
+
+    async function ensureCl831Connection() {
+      if (!('bluetooth' in navigator)) {
+        throw new Error('Web Bluetooth wird nicht unterstützt.');
+      }
+
+      let device = state.gattDiagDevice;
+      let server = state.gattDiagServer;
+
+      if (!device || !device.gatt || !device.gatt.connected) {
+        cl831AppendLog('Kein Gerät im Diagnose-Modal verbunden – öffne BLE-Auswahldialog…');
+        device = await navigator.bluetooth.requestDevice({
+          filters: [
+            { services: ['heart_rate'] },
+            { namePrefix: 'sPulse' },
+            { namePrefix: 'CL831' },
+            { namePrefix: 'CL839' },
+          ],
+          optionalServices: [HR_SERVICE_UUID, BATTERY_SERVICE_UUID, DEVICE_INFO_UUID, CHILEAF_CUSTOM_UUID],
+        });
+        server = await device.gatt.connect();
+        state.gattDiagDevice = device;
+        state.gattDiagServer = server;
+        state.cl831RxChar = null;
+        state.cl831SubscribedDeviceId = null;
+        updateGattDisconnectButton();
+
+        device.addEventListener('gattserverdisconnected', () => {
+          state.gattDiagServer = null;
+          state.cl831RxChar = null;
+          state.cl831SubscribedDeviceId = null;
+          updateGattDisconnectButton();
+        });
+        cl831AppendLog(`Verbunden mit ${device.name || 'BLE-Sensor'} (${shortDeviceId(device.id)}).`);
+      }
+
+      const svc = await server.getPrimaryService(CHILEAF_CUSTOM_UUID);
+      const rxChar = await svc.getCharacteristic(CHILEAF_RX_UUID);
+      state.cl831RxChar = rxChar;
+
+      if (state.cl831SubscribedDeviceId !== device.id) {
+        const notifyTargets = [
+          { uuid: CHILEAF_TX_UUID, name: 'aae28f01' },
+          { uuid: CHILEAF_ALT1_UUID, name: 'aae21541' },
+          { uuid: CHILEAF_ALT2_UUID, name: 'aae21542' },
+        ];
+        for (const t of notifyTargets) {
+          try {
+            const ch = await svc.getCharacteristic(t.uuid);
+            await ch.startNotifications();
+            ch.addEventListener('characteristicvaluechanged', (ev) => {
+              handleCl831Notification(t.name, ev.target.value);
+            });
+            cl831AppendLog(`Notify aktiviert auf ${t.name}.`);
+          } catch (_) {}
+        }
+        state.cl831SubscribedDeviceId = device.id;
+      }
+
+      return rxChar;
+    }
+
+    async function cl831WriteFrame(rxChar, frame, label) {
+      cl831AppendLog(`TX (aae28f02) [${label}]: ${bytesToHex(frame)}`);
+      if (rxChar.properties.writeWithoutResponse) {
+        await rxChar.writeValueWithoutResponse(frame);
+      } else {
+        await rxChar.writeValue(frame);
+      }
+    }
+
+    async function runCl831MemoryTest() {
+      const btn = document.getElementById('cl831TestBtn');
+      try {
+        if (btn) btn.disabled = true;
+        cl831AppendLog('--- Starte CL831 Speicher-Test (Read-Only) ---');
+        const rxChar = await ensureCl831Connection();
+        const startRxCount = state.cl831RxCount;
+
+        await cl831WriteFrame(rxChar, chileafBuildFrame(0x21, [0x00]), 'HR-Historie Liste 0x21');
+        await new Promise((r) => setTimeout(r, 700));
+
+        await cl831WriteFrame(rxChar, chileafBuildFrame(0x16, [0x00]), 'Sport-/7-Tage-Historie 0x16');
+        await new Promise((r) => setTimeout(r, 700));
+
+        await cl831WriteFrame(rxChar, chileafBuildFrame(0x24, [0x00]), 'RR/HRV-Historie Liste 0x24');
+        cl831AppendLog('Warte 2,5 Sekunden auf Antworten vom Sensor…');
+        await new Promise((r) => setTimeout(r, 2500));
+
+        const received = state.cl831RxCount - startRxCount;
+        cl831AppendLog(`✅ Zusammenfassung: ${received} relevante Paket(e) empfangen, ${state.cl831FoundTimestamps.size} gespeicherte Zeitstempel gefunden.`);
+      } catch (err) {
+        if (err && err.name !== 'NotFoundError') {
+          cl831AppendLog(`❌ Fehler: ${err.message || err}`);
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
     function saveImportedCl831Session(unixTs, samples) {
       const device = state.gattDiagDevice;
       const deviceId = device ? device.id : '';
@@ -2492,21 +2331,18 @@
       const durationMs = samples.length * 1000;
       const isoDate = new Date(unixTs * 1000).toISOString();
 
-      // Vorhandenen Eintrag mit gleichem cl831Ts + deviceId ggf. ersetzen
       state.history = state.history.filter(
-        (h) => !(h.source === 'cl831' && Number(h.cl831Ts) === Number(unixTs) && h.deviceId === deviceId)
+        (h) => !(h.source === 'cl831' && Number(h.cl831Timestamp) === Number(unixTs) && h.deviceId === deviceId)
       );
 
       const entry = {
         id: `cl831_${unixTs}_${Date.now()}`,
         source: 'cl831',
-        cl831Ts: unixTs,
+        cl831Timestamp: unixTs,
         deviceId,
         deviceName,
-        date: isoDate,
         dateIso: isoDate,
         title: `CL831 Einheit (${athleteName})`,
-        athleteName,
         avgHr,
         maxHr,
         minHr,
@@ -2515,7 +2351,7 @@
       };
 
       state.history.unshift(entry);
-      state.history.sort((a, b) => new Date(b.dateIso || b.date).getTime() - new Date(a.dateIso || a.date).getTime());
+      state.history.sort((a, b) => new Date(b.dateIso).getTime() - new Date(a.dateIso).getTime());
       saveHistory();
       renderHistoryView();
       renderCl831FoundSessions();
@@ -2540,7 +2376,7 @@
 
           const resetTimeout = () => {
             if (timerId) clearTimeout(timerId);
-            timerId = setTimeout(finish, 3500);
+            timerId = setTimeout(finish, 2500);
           };
 
           state.cl831ActiveFetch = { unixTs, samples, finish, resetTimeout };
@@ -2564,13 +2400,13 @@
         const samples = await fetchCl831SessionSamples(unixTs);
         if (samples.length === 0) {
           cl831AppendLog(`ℹ️ Einheit ${unixTs}: Keine gültigen BPM-Werte empfangen.`);
-          if (!silentToast) showToast('Keine gültigen BPM-Werte für diese Einheit empfangen.', 'warning');
+          if (!silentToast) showToast('Keine gültigen BPM-Werte empfangen.', 'warning');
           return null;
         }
         const entry = saveImportedCl831Session(unixTs, samples);
         cl831AppendLog(`✅ Importiert: ${entry.hrSamples.length} Werte, Ø ${entry.avgHr} bpm, Max ${entry.maxHr} bpm, Min ${entry.minHr} bpm.`);
         if (!silentToast) {
-          showToast(`✅ Einheit importiert (${entry.hrSamples.length} Werte, Ø ${entry.avgHr} bpm, Max ${entry.maxHr} bpm)`, 'success');
+          showToast(`✅ Einheit importiert (${entry.hrSamples.length} Werte, Ø ${entry.avgHr} bpm)`, 'success');
         }
         return entry;
       } catch (err) {
@@ -2613,7 +2449,7 @@
       for (let i = 0; i < queue.length; i++) {
         if (state.cl831BatchCancel) break;
         const ts = queue[i];
-        const pct = Math.round(((i) / queue.length) * 100);
+        const pct = Math.round((i / queue.length) * 100);
         if (statusText) statusText.textContent = `Importiere ${i + 1} von ${queue.length}…`;
         if (pctText) pctText.textContent = `${pct}%`;
         if (fillEl) fillEl.style.width = `${pct}%`;
@@ -2636,7 +2472,7 @@
       renderCl831FoundSessions();
       showToast(
         state.cl831BatchCancel
-          ? `Batch-Import abgebrochen (${importedCount} Einheiten importiert).`
+          ? `Batch-Import abgebrochen (${importedCount} importiert).`
           : `✅ Batch-Import abgeschlossen: ${importedCount} Einheiten importiert.`,
         importedCount > 0 ? 'success' : 'info'
       );
