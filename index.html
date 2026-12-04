@@ -438,6 +438,73 @@
       border: 2px solid var(--border-strong); border-radius: var(--radius);
       padding: 20px; box-shadow: var(--shadow);
     }
+    .modal-box-lg {
+      max-width: 720px;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow: hidden;
+    }
+    .gatt-scroll {
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-right: 4px;
+      flex: 1 1 auto;
+    }
+    .gatt-service-card {
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface-3);
+      padding: 12px;
+    }
+    .gatt-service-card.custom {
+      border-color: var(--warning);
+      background: rgba(245, 158, 11, 0.1);
+    }
+    .gatt-custom-hint {
+      margin-top: 6px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: rgba(245, 158, 11, 0.2);
+      color: var(--warning);
+      font-size: 0.78rem;
+      font-weight: 800;
+    }
+    html[data-theme="sunlight"] .gatt-custom-hint {
+      color: #92400e;
+    }
+    .gatt-char-row {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      font-size: 0.8rem;
+    }
+    .prop-tag {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 0.7rem;
+      font-weight: 900;
+      background: var(--surface-2);
+      margin-right: 4px;
+      margin-top: 4px;
+      text-transform: uppercase;
+    }
+    .gatt-val-box {
+      margin-top: 6px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: rgba(0, 0, 0, 0.22);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.76rem;
+      word-break: break-all;
+    }
+    html[data-theme="sunlight"] .gatt-val-box {
+      background: rgba(15, 23, 42, 0.08);
+    }
     .form-group { margin-bottom: 14px; }
     .form-group label { display: block; font-size: 0.76rem; font-weight: 800; text-transform: uppercase; color: var(--text-muted); margin-bottom: 5px; }
     .form-control {
@@ -512,6 +579,7 @@
             </div>
           </div>
           <div class="header-toggles">
+            <button class="btn btn-sm btn-outline" onclick="openGattModal()">🔍 GATT-Diagnose</button>
             <button id="wakeLockBtn" class="btn btn-sm btn-outline" onclick="toggleWakeLock()">📱 Display: Auto</button>
             <button id="audioToggleBtn" class="btn btn-sm btn-outline" onclick="toggleAudio()">🔊 Ton: AN</button>
             <button id="themeToggleBtn" class="btn btn-sm btn-outline" onclick="toggleTheme()">☀️ Sonnenlicht</button>
@@ -706,6 +774,15 @@
           <input id="backupFileInput" type="file" accept=".json,application/json" class="hidden" onchange="handleBackupFileSelected(event)" />
         </div>
       </div>
+
+      <!-- Bluetooth Sensor-Diagnose (sPulse Speicher prüfen) -->
+      <div class="card" style="border-color:var(--warning);">
+        <h2 style="font-size:1.15rem; font-weight:900; margin-bottom:6px;">Bluetooth Sensor-Diagnose (sPulse Speicher prüfen)</h2>
+        <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:14px;">
+          Liest alle Bluetooth-GATT-Dienste, Characteristics und Firmware-Infos deines Sportstech sPulse aus und hebt herstellereigene Dienste (z. B. mögliche Chileaf-Speicher-/Steuerungsdienste) hervor.
+        </p>
+        <button class="btn btn-warning" onclick="openGattModal()">🔍 GATT-Diagnose</button>
+      </div>
     </section>
 
   </div>
@@ -758,6 +835,45 @@
       <h3 id="cmTitle" style="font-size:1.12rem; font-weight:900; margin-bottom:8px;">Bestätigung</h3>
       <p id="cmMessage" style="font-size:0.9rem; color:var(--text-muted); margin-bottom:18px;"></p>
       <div id="cmButtons" style="display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px;"></div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: GATT-DIAGNOSE (sPulse / BLE Services & Characteristics)        -->
+  <!-- ===================================================================== -->
+  <div id="gattModal" class="modal-backdrop hidden">
+    <div class="modal-box modal-box-lg">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+        <div>
+          <h3 style="font-size:1.15rem; font-weight:900;">🔍 BLE GATT-Diagnose</h3>
+          <p style="font-size:0.8rem; color:var(--text-muted);">Prüft Standard- und herstellereigene Chileaf/sPulse-Dienste.</p>
+        </div>
+        <button class="icon-btn" onclick="closeGattModal()" title="Schließen">✕</button>
+      </div>
+
+      <!-- Optionale benutzerdefinierte Service-UUID -->
+      <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+        <input id="gattCustomUuidInput" class="text-input" type="text" placeholder="Optional: Zusätzliche Service-UUID (z. B. 0xfff1 oder 128-Bit UUID)" />
+      </div>
+
+      <!-- Diagnose-Buttons -->
+      <div style="display:flex; flex-wrap:wrap; gap:8px;">
+        <button id="gattScanBtn" class="btn btn-primary" style="flex:1 1 200px;" onclick="runGattScan()">📡 Sensor scannen &amp; GATT auslesen</button>
+        <button class="btn btn-outline" onclick="runGattDemo()">▶ Demo-Diagnose anzeigen</button>
+        <button id="gattCopyBtn" class="btn btn-success" onclick="copyGattReport()" disabled>📋 Diagnose-Bericht kopieren</button>
+      </div>
+
+      <!-- Status & Gerätedaten -->
+      <div id="gattStatusBox" class="pill" style="padding:8px 12px; border-radius:10px; justify-content:space-between; flex-wrap:wrap;">
+        <span>Bereit zum Scannen.</span>
+      </div>
+
+      <!-- Ergebnis-Liste -->
+      <div id="gattResults" class="gatt-scroll">
+        <div style="text-align:center; padding:24px 12px; color:var(--text-muted); font-size:0.86rem;">
+          Tippe auf <strong>„Sensor scannen &amp; GATT auslesen“</strong> oder teste die Ausgabe über <strong>„Demo-Diagnose anzeigen“</strong>.
+        </div>
+      </div>
     </div>
   </div>
 
@@ -815,1834 +931,333 @@
       audioCtx: null,
       wakeLock: null,
       wakeLockDesired: false,
+
+      // GATT-Diagnose Bericht
+      lastGattReport: '',
     };
 
     // ==========================================================================
-    // INITIALISIERUNG & STORAGE
+    // GATT-DIAGNOSE (Standard- & Chileaf/OEM-Dienste auslesen)
     // ==========================================================================
-    window.addEventListener('DOMContentLoaded', () => {
-      loadStorage();
-      applySettingsUI();
-      checkBleBanner();
-      renderAll();
-      requestAnimationFrame(animationLoop);
+    const GATT_OPTIONAL_SERVICES = [
+      'heart_rate', 'battery_service', 'device_information', 'generic_access',
+      'generic_attribute', 'running_speed_and_cadence', 'current_time',
+      'user_data', 'fitness_machine',
+      0xffe0, 0xffe5, 0xfff0, 0xfe59, 0xfee0, 0xfee1, 0xfee7,
+      0xff00, 0xffa0, 0xffb0, 0xffc0, 0xffd0,
+      '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
+    ];
 
-      // Wake Lock bei Tab-Rückkehr automatisch erneuern
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && state.wakeLockDesired) {
-          acquireWakeLock(true);
-        }
-      });
-    });
+    const STANDARD_SERVICE_NAMES = {
+      '00001800-0000-1000-8000-00805f9b34fb': 'Generic Access (0x1800)',
+      '00001801-0000-1000-8000-00805f9b34fb': 'Generic Attribute (0x1801)',
+      '00001805-0000-1000-8000-00805f9b34fb': 'Current Time Service (0x1805)',
+      '0000180a-0000-1000-8000-00805f9b34fb': 'Device Information (0x180A)',
+      '0000180d-0000-1000-8000-00805f9b34fb': 'Heart Rate Service (0x180D)',
+      '0000180f-0000-1000-8000-00805f9b34fb': 'Battery Service (0x180F)',
+      '00001814-0000-1000-8000-00805f9b34fb': 'Running Speed & Cadence (0x1814)',
+      '0000181c-0000-1000-8000-00805f9b34fb': 'User Data (0x181C)',
+      '00001826-0000-1000-8000-00805f9b34fb': 'Fitness Machine (0x1826)',
+    };
 
-    function loadStorage() {
-      try {
-        const p = localStorage.getItem(LS_PROFILES);
-        if (p) {
-          const parsed = JSON.parse(p);
-          if (Array.isArray(parsed)) state.profiles = parsed;
-        }
-        const h = localStorage.getItem(LS_HISTORY);
-        if (h) {
-          const parsed = JSON.parse(h);
-          if (Array.isArray(parsed)) state.history = parsed;
-        }
-        const s = localStorage.getItem(LS_SETTINGS);
-        if (s) state.settings = { ...state.settings, ...JSON.parse(s) };
-      } catch (err) {
-        console.warn('localStorage Lesefehler:', err);
-      }
+    const STANDARD_CHAR_NAMES = {
+      '00002a00-0000-1000-8000-00805f9b34fb': 'Device Name',
+      '00002a19-0000-1000-8000-00805f9b34fb': 'Battery Level',
+      '00002a24-0000-1000-8000-00805f9b34fb': 'Model Number',
+      '00002a25-0000-1000-8000-00805f9b34fb': 'Serial Number',
+      '00002a26-0000-1000-8000-00805f9b34fb': 'Firmware Revision',
+      '00002a27-0000-1000-8000-00805f9b34fb': 'Hardware Revision',
+      '00002a28-0000-1000-8000-00805f9b34fb': 'Software Revision',
+      '00002a29-0000-1000-8000-00805f9b34fb': 'Manufacturer Name',
+      '00002a37-0000-1000-8000-00805f9b34fb': 'Heart Rate Measurement',
+      '00002a38-0000-1000-8000-00805f9b34fb': 'Body Sensor Location',
+      '00002a39-0000-1000-8000-00805f9b34fb': 'Heart Rate Control Point',
+      '6e400002-b5a3-f393-e0a9-e50e24dcca9e': 'Nordic UART RX (Write)',
+      '6e400003-b5a3-f393-e0a9-e50e24dcca9e': 'Nordic UART TX (Notify)',
+    };
+
+    function openGattModal() {
+      document.getElementById('gattModal').classList.remove('hidden');
     }
 
-    function safeSetItem(key, value) {
-      try {
-        localStorage.setItem(key, JSON.stringify(value));
-        return true;
-      } catch (err) {
-        showToast('Speicher voll (localStorage Quota). Bitte alte Historie-Einträge löschen oder JSON-Backup sichern.', 'danger');
-        return false;
-      }
+    function closeGattModal() {
+      document.getElementById('gattModal').classList.add('hidden');
     }
 
-    function saveProfiles() { return safeSetItem(LS_PROFILES, state.profiles); }
-    function saveHistory() { return safeSetItem(LS_HISTORY, state.history); }
-    function saveSettings() { return safeSetItem(LS_SETTINGS, state.settings); }
-
-    function checkBleBanner() {
-      if (!('bluetooth' in navigator) || window.self !== window.top) {
-        document.getElementById('bleBanner').classList.remove('hidden');
-      }
-    }
-
-    // ==========================================================================
-    // TAB-NAVIGATION & WAKE LOCK & AUDIO & THEME
-    // ==========================================================================
-    function switchTab(tab) {
-      state.activeTab = tab;
-      document.getElementById('viewLive').classList.toggle('hidden', tab !== 'live');
-      document.getElementById('viewHistory').classList.toggle('hidden', tab !== 'history');
-      document.getElementById('viewProfiles').classList.toggle('hidden', tab !== 'profiles');
-
-      document.getElementById('tabBtnLive').classList.toggle('active', tab === 'live');
-      document.getElementById('tabBtnHistory').classList.toggle('active', tab === 'history');
-      document.getElementById('tabBtnProfiles').classList.toggle('active', tab === 'profiles');
-
-      if (tab === 'history') renderHistoryView();
-      if (tab === 'profiles') renderProfilesView();
-    }
-
-    async function toggleWakeLock() {
-      if (!('wakeLock' in navigator)) {
-        showToast('Screen Wake Lock wird von diesem Browser nicht unterstützt.', 'warning');
-        return;
-      }
-      if (state.wakeLockDesired) {
-        state.wakeLockDesired = false;
-        if (state.wakeLock) {
-          try { await state.wakeLock.release(); } catch (_) {}
-          state.wakeLock = null;
-        }
-        updateWakeLockBtn();
-        showToast('Display-Wachhalten deaktiviert.', 'info');
-      } else {
-        state.wakeLockDesired = true;
-        await acquireWakeLock(false);
-      }
-    }
-
-    async function acquireWakeLock(silent = false) {
-      if (!('wakeLock' in navigator)) return;
-      try {
-        state.wakeLock = await navigator.wakeLock.request('screen');
-        state.wakeLock.addEventListener('release', () => {
-          state.wakeLock = null;
-          updateWakeLockBtn();
-        });
-        updateWakeLockBtn();
-        if (!silent) showToast('Display bleibt am Bahnrand aktiv (Wake Lock AN).', 'success');
-      } catch (err) {
-        state.wakeLockDesired = false;
-        updateWakeLockBtn();
-        if (!silent) showToast('Wake Lock konnte nicht aktiviert werden.', 'warning');
-      }
-    }
-
-    function updateWakeLockBtn() {
-      const btn = document.getElementById('wakeLockBtn');
-      const active = Boolean(state.wakeLock);
-      btn.textContent = active ? '📱 Display: WACH' : '📱 Display: Auto';
-      btn.classList.toggle('active', active);
-    }
-
-    function ensureAudioCtx() {
-      if (!state.audioCtx) {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (Ctx) state.audioCtx = new Ctx();
-      }
-      if (state.audioCtx && state.audioCtx.state === 'suspended') {
-        state.audioCtx.resume().catch(() => {});
-      }
-    }
-
-    function playBeep(freq = 880, durationMs = 120, volume = 0.25) {
-      if (!state.settings.audioEnabled) return;
-      try {
-        ensureAudioCtx();
-        if (!state.audioCtx) return;
-        const osc = state.audioCtx.createOscillator();
-        const gain = state.audioCtx.createGain();
-        osc.type = 'sine';
-        osc.frequency.value = freq;
-        gain.gain.setValueAtTime(volume, state.audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, state.audioCtx.currentTime + durationMs / 1000);
-        osc.connect(gain);
-        gain.connect(state.audioCtx.destination);
-        osc.start();
-        osc.stop(state.audioCtx.currentTime + durationMs / 1000);
-      } catch (_) {}
-    }
-
-    function toggleAudio() {
-      state.settings.audioEnabled = !state.settings.audioEnabled;
-      saveSettings();
-      applySettingsUI();
-      if (state.settings.audioEnabled) playBeep(880, 90);
-    }
-
-    function toggleTheme() {
-      state.settings.theme = state.settings.theme === 'dark' ? 'sunlight' : 'dark';
-      saveSettings();
-      applySettingsUI();
-      renderGrid();
-    }
-
-    // ==========================================================================
-    // EINSTELLUNGEN & STARTMODI
-    // ==========================================================================
-    function setStartMode(mode) {
-      state.settings.startMode = mode;
-      saveSettings();
-      applySettingsUI();
-    }
-
-    function setStaggerSeconds(sec) {
-      state.settings.staggerSeconds = sec;
-      document.getElementById('customStaggerInput').value = '';
-      saveSettings();
-      applySettingsUI();
-    }
-
-    function applyCustomStagger() {
-      const v = parseInt(document.getElementById('customStaggerInput').value, 10);
-      if (v >= 2 && v <= 120) {
-        state.settings.staggerSeconds = v;
-        saveSettings();
-        applySettingsUI();
-      }
-    }
-
-    function setTotalDist(m) {
-      state.settings.totalDist = m;
-      document.getElementById('customTotalDist').value = '';
-      saveSettings();
-      applySettingsUI();
-      renderGrid();
-    }
-
-    function applyCustomTotalDist() {
-      const v = parseInt(document.getElementById('customTotalDist').value, 10);
-      if (v >= 50 && v <= 10000) {
-        state.settings.totalDist = v;
-        saveSettings();
-        applySettingsUI();
-        renderGrid();
-      }
-    }
-
-    function setSplitDist(m) {
-      state.settings.splitDist = m;
-      document.getElementById('customSplitDist').value = '';
-      saveSettings();
-      applySettingsUI();
-      renderGrid();
-    }
-
-    function applyCustomSplitDist() {
-      const v = parseInt(document.getElementById('customSplitDist').value, 10);
-      if (v >= 20 && v <= 2000) {
-        state.settings.splitDist = v;
-        saveSettings();
-        applySettingsUI();
-        renderGrid();
-      }
-    }
-
-    function toggleAutoRecovery() {
-      state.settings.autoRecovery = document.getElementById('autoRecoveryCheck').checked;
-      saveSettings();
-    }
-
-    function applySettingsUI() {
-      document.documentElement.setAttribute('data-theme', state.settings.theme);
-      document.getElementById('themeToggleBtn').textContent = state.settings.theme === 'dark' ? '☀️ Sonnenlicht' : '🌙 Dunkelmodus';
-      document.getElementById('audioToggleBtn').textContent = state.settings.audioEnabled ? '🔊 Ton: AN' : '🔇 Ton: AUS';
-
-      ['mass', 'manual', 'stagger'].forEach((m) => {
-        const el = document.getElementById('mode' + m.charAt(0).toUpperCase() + m.slice(1));
-        el.classList.toggle('active', state.settings.startMode === m);
-      });
-      document.getElementById('staggerConfigRow').classList.toggle('hidden', state.settings.startMode !== 'stagger');
-
-      const mainBtn = document.getElementById('mainStartBtn');
-      if (state.settings.startMode === 'mass') mainBtn.textContent = '▶ Alle starten';
-      else if (state.settings.startMode === 'manual') mainBtn.textContent = '▶ Hauptuhr starten';
-      else mainBtn.textContent = `▶ Versetzt (+${state.settings.staggerSeconds}s)`;
-
-      document.querySelectorAll('.stagger-chip').forEach((c) => c.classList.toggle('active', parseInt(c.dataset.sec, 10) === state.settings.staggerSeconds));
-      document.querySelectorAll('.total-chip').forEach((c) => c.classList.toggle('active', parseInt(c.dataset.m, 10) === state.settings.totalDist));
-      document.querySelectorAll('.split-chip').forEach((c) => c.classList.toggle('active', parseInt(c.dataset.m, 10) === state.settings.splitDist));
-      document.getElementById('autoRecoveryCheck').checked = state.settings.autoRecovery;
-    }
-
-    // ==========================================================================
-    // FORMATIERUNG & BERECHNUNGEN
-    // ==========================================================================
-    function formatTime(ms) {
-      if (ms === null || ms === undefined || ms < 0) return '--:--.--';
-      const centis = Math.floor(ms / 10) % 100;
-      const totalSecs = Math.floor(ms / 1000);
-      const secs = totalSecs % 60;
-      const mins = Math.floor(totalSecs / 60);
-      return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(centis).padStart(2, '0')}`;
-    }
-
-    function formatOffset(ms) {
-      if (!ms || ms < 50) return '+00:00.0';
-      const tenths = Math.floor(ms / 100) % 10;
-      const totalSecs = Math.floor(ms / 1000);
-      const secs = totalSecs % 60;
-      const mins = Math.floor(totalSecs / 60);
-      return `+${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
-    }
-
-    function formatPace(secPerKm) {
-      if (!isFinite(secPerKm) || secPerKm <= 0) return '--:--';
-      const rounded = Math.round(secPerKm);
-      return `${Math.floor(rounded / 60)}:${String(rounded % 60).padStart(2, '0')}`;
-    }
-
-    function format400(msFor400) {
-      if (!isFinite(msFor400) || msFor400 <= 0) return '--.-s';
-      const sec = msFor400 / 1000;
-      if (sec < 60) return `${sec.toFixed(1)}s`;
-      const m = Math.floor(sec / 60);
-      const s = (sec % 60).toFixed(1).padStart(4, '0');
-      return `${m}:${s}`;
-    }
-
-    function calcMetrics(distM, timeMs) {
-      const secs = Math.max(0.01, timeMs / 1000);
-      const speedMs = distM / secs;
-      const speedKmh = speedMs * 3.6;
-      const paceSecPerKm = (secs / distM) * 1000;
-      const proj400Ms = (timeMs / distM) * 400;
-      return {
-        paceMinKm: formatPace(paceSecPerKm),
-        speedMs: Number(speedMs.toFixed(2)),
-        speedKmh: Number(speedKmh.toFixed(1)),
-        proj400Ms: Math.round(proj400Ms),
-      };
-    }
-
-    function formatDateTimeDe(iso) {
-      try {
-        return new Date(iso).toLocaleString('de-DE', {
-          day: '2-digit', month: '2-digit', year: 'numeric',
-          hour: '2-digit', minute: '2-digit',
-        });
-      } catch (_) { return iso; }
-    }
-
-    function startModeLabel(mode, staggerSec) {
-      if (mode === 'mass') return 'Massenstart';
-      if (mode === 'manual') return 'Einzelstart';
-      return `Auto-Versatz (+${staggerSec || 10}s)`;
-    }
-
-    function shortDeviceId(id) {
-      if (!id) return '–';
-      return id.length > 14 ? `${id.slice(0, 6)}…${id.slice(-5)}` : id;
-    }
-
-    function uid(prefix = 'id') {
-      return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-    }
-
-    // ==========================================================================
-    // PROFIL-VERWALTUNG (BLE-PERSISTENZ: Läufer <-> Pulsgurt)
-    // ==========================================================================
-    function findProfileByDevice(deviceId, deviceName) {
-      if (deviceId) {
-        const exact = state.profiles.find((p) => p.deviceId === deviceId);
-        if (exact) return { profile: exact, matchType: 'id' };
-      }
-      if (deviceName) {
-        const byName = state.profiles.find((p) => !p.deviceId && p.deviceName && p.deviceName === deviceName);
-        if (byName) return { profile: byName, matchType: 'name' };
-      }
+    function parseCustomServiceUuid(raw) {
+      const s = (raw || '').trim().toLowerCase();
+      if (!s) return null;
+      if (/^0x[0-9a-f]{4}$/.test(s)) return parseInt(s, 16);
+      if (/^[0-9a-f]{4}$/.test(s)) return parseInt(s, 16);
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s)) return s;
       return null;
     }
 
-    function upsertProfile({ profileId, name, bandNumber, hfMax, deviceId, deviceName }) {
-      let profile = profileId ? state.profiles.find((p) => p.profileId === profileId) : null;
-      const nowIso = new Date().toISOString();
-
-      // Falls deviceId schon einem anderen Profil gehört, dort lösen
-      if (deviceId) {
-        state.profiles.forEach((p) => {
-          if (p.profileId !== profileId && p.deviceId === deviceId) {
-            p.deviceId = null;
-          }
-        });
+    function decodeGattDataView(dv, charUuid) {
+      const bytes = [];
+      for (let i = 0; i < dv.byteLength; i++) {
+        bytes.push(dv.getUint8(i).toString(16).padStart(2, '0').toUpperCase());
       }
-
-      if (profile) {
-        profile.name = name ?? profile.name;
-        profile.bandNumber = bandNumber ?? profile.bandNumber;
-        profile.hfMax = hfMax ?? profile.hfMax;
-        if (deviceId !== undefined) profile.deviceId = deviceId;
-        if (deviceName !== undefined) profile.deviceName = deviceName;
-        profile.lastSeen = nowIso;
+      const hex = bytes.join(' ');
+      let text = '';
+      if (charUuid === '00002a19-0000-1000-8000-00805f9b34fb' && dv.byteLength >= 1) {
+        text = `${dv.getUint8(0)} %`;
       } else {
-        profile = {
-          profileId: uid('prof'),
-          name: name || `Läufer ${state.profiles.length + 1}`,
-          bandNumber: bandNumber || String(state.profiles.length + 1),
-          hfMax: hfMax || 195,
-          deviceId: deviceId || null,
-          deviceName: deviceName || '',
-          lastSeen: nowIso,
-        };
-        state.profiles.push(profile);
-      }
-
-      saveProfiles();
-      updateBadges();
-      return profile;
-    }
-
-    function createLiveAthleteFromProfile(profile, sensorType, device = null) {
-      return {
-        id: profile.profileId,
-        profileId: profile.profileId,
-        name: profile.name,
-        bandNumber: profile.bandNumber,
-        hfMax: profile.hfMax,
-        deviceId: profile.deviceId || null,
-        deviceName: profile.deviceName || (device?.name || ''),
-        sensorType, // 'ble' | 'demo' | 'manual'
-        status: sensorType === 'manual' ? 'manual' : 'reconnecting',
-        hr: null,
-        lastHr: null,
-        lastHrTs: 0,
-        battery: null,
-        history: [],
-        device,
-        reconnectTimer: null,
-        // Laufzustand
-        runState: 'ready', // 'ready' | 'queued' | 'running' | 'finished'
-        startPerf: 0,
-        startOffsetMs: 0,
-        finishMs: null,
-        finishMetrics: null,
-        finishHr: null,
-        splits: [],
-        // Erholungspuls (misst automatisch 60s und 120s)
-        recovery: null,
-      };
-    }
-
-    // ==========================================================================
-    // WEB BLUETOOTH (CONNECT, AUTO-ZUORDNUNG & LETZTE SENSOREN WIEDERVERBINDEN)
-    // ==========================================================================
-    async function connectBleSensor() {
-      if (state.athletes.length >= MAX_ATHLETES) {
-        showToast(`Maximal ${MAX_ATHLETES} Athleten gleichzeitig möglich.`, 'warning');
-        return;
-      }
-      if (!('bluetooth' in navigator)) {
-        document.getElementById('bleBanner').classList.remove('hidden');
-        showToast('Web Bluetooth hier nicht verfügbar. Nutze Chrome auf Android oder den Demo-Modus.', 'danger');
-        return;
-      }
-
-      try {
-        const device = await navigator.bluetooth.requestDevice({
-          filters: [{ services: ['heart_rate'] }],
-          optionalServices: ['battery_service'],
-        });
-        await attachBleDevice(device, true);
-      } catch (err) {
-        if (err && err.name === 'NotFoundError') return;
-        showToast(`Bluetooth-Fehler: ${err.message || 'Abbruch'}`, 'danger');
-      }
-    }
-
-    async function attachBleDevice(device, showAutoToast = true) {
-      const devId = device.id;
-      const devName = device.name || 'BLE-Sensor';
-
-      // 1. Prüfen ob bereits in Live-Kacheln aktiv
-      let athlete = state.athletes.find((a) => a.deviceId === devId);
-      if (athlete) {
-        athlete.device = device;
-        athlete.deviceName = devName;
-        await subscribeBle(athlete);
-        if (showAutoToast) showToast(`${athlete.name} (Band #${athlete.bandNumber}) wiederverbunden.`, 'success');
-        return athlete;
-      }
-
-      // 2. Gespeichertes Profil anhand device.id (oder device.name) suchen
-      const found = findProfileByDevice(devId, devName);
-      let profile;
-      if (found) {
-        profile = found.profile;
-        profile.deviceId = devId;
-        profile.deviceName = devName;
-        profile.lastSeen = new Date().toISOString();
-        saveProfiles();
-
-        // Falls Profil schon als manuelle Kachel in Live ist -> upgraden
-        athlete = state.athletes.find((a) => a.profileId === profile.profileId);
-        if (athlete) {
-          athlete.sensorType = 'ble';
-          athlete.device = device;
-          athlete.deviceId = devId;
-          athlete.deviceName = devName;
-        } else {
-          if (state.athletes.length >= MAX_ATHLETES) {
-            showToast(`Maximal ${MAX_ATHLETES} Athleten erreicht.`, 'warning');
-            return null;
-          }
-          athlete = createLiveAthleteFromProfile(profile, 'ble', device);
-          state.athletes.push(athlete);
-        }
-
-        if (showAutoToast) {
-          showToast(`${devName} (#${profile.bandNumber}) automatisch ${profile.name} zugeordnet!`, 'success');
-        }
-      } else {
-        // 3. Neuer Sensor -> neues Profil anlegen
-        if (state.athletes.length >= MAX_ATHLETES) {
-          showToast(`Maximal ${MAX_ATHLETES} Athleten erreicht.`, 'warning');
-          return null;
-        }
-        const nextNum = state.profiles.length + 1;
-        profile = upsertProfile({
-          name: `Läufer ${nextNum}`,
-          bandNumber: String(nextNum),
-          hfMax: 195,
-          deviceId: devId,
-          deviceName: devName,
-        });
-        athlete = createLiveAthleteFromProfile(profile, 'ble', device);
-        state.athletes.push(athlete);
-        if (showAutoToast) {
-          showToast(`Neuer Sensor ${devName} verbunden – über ✎ Namen/Profil anpassen.`, 'info');
-        }
-      }
-
-      if (!device._tpListenerAdded) {
-        device.addEventListener('gattserverdisconnected', () => handleBleDisconnect(athlete));
-        device._tpListenerAdded = true;
-      }
-
-      renderAll();
-      await subscribeBle(athlete);
-      return athlete;
-    }
-
-    async function reconnectLastSensors() {
-      if (!('bluetooth' in navigator)) {
-        document.getElementById('bleBanner').classList.remove('hidden');
-        showToast('Web Bluetooth wird in diesem Browser nicht unterstützt.', 'warning');
-        return;
-      }
-
-      const knownDeviceIds = new Set(state.profiles.filter((p) => p.deviceId).map((p) => p.deviceId));
-      if (knownDeviceIds.size === 0) {
-        showToast('Noch keine bekannten Sensoren gespeichert. Öffne BLE-Auswahldialog…', 'info');
-        return connectBleSensor();
-      }
-
-      // Prüfen ob navigator.bluetooth.getDevices() unterstützt wird
-      if (typeof navigator.bluetooth.getDevices !== 'function') {
-        showToast('Direktes Wiederverbinden hier eingeschränkt – bitte Sensor im Dialog wählen (Auto-Zuordnung aktiv).', 'info');
-        return connectBleSensor();
-      }
-
-      try {
-        const permittedDevices = await navigator.bluetooth.getDevices();
-        const matching = permittedDevices.filter((d) => knownDeviceIds.has(d.id));
-
-        if (matching.length === 0) {
-          showToast('Keine freigegebenen Bänder im Browser-Cache gefunden – öffne Auswahldialog…', 'info');
-          return connectBleSensor();
-        }
-
-        showToast(`Versuche ${matching.length} bekannte(n) Sensor(en) wiederzuverbinden…`, 'info');
-        let connectedCount = 0;
-
-        for (const dev of matching) {
-          try {
-            // Optionales watchAdvertisements mit kurzem Timeout, falls Gerät noch nicht wach
-            if (!dev.gatt.connected && typeof dev.watchAdvertisements === 'function') {
-              const ac = new AbortController();
-              const advPromise = new Promise((resolve) => {
-                const onAdv = () => { dev.removeEventListener('advertisementreceived', onAdv); ac.abort(); resolve(true); };
-                dev.addEventListener('advertisementreceived', onAdv);
-                setTimeout(() => { dev.removeEventListener('advertisementreceived', onAdv); ac.abort(); resolve(false); }, 2500);
-              });
-              dev.watchAdvertisements({ signal: ac.signal }).catch(() => {});
-              await advPromise;
-            }
-
-            const ath = await attachBleDevice(dev, false);
-            if (ath && ath.status === 'connected') connectedCount++;
-          } catch (_) {
-            // Einzelner Sensor außer Reichweite -> ignoriert, Reconnect läuft im Hintergrund
-          }
-        }
-
-        if (connectedCount > 0) {
-          showToast(`${connectedCount} bekannte(r) Sensor(en) automatisch wiederverbunden!`, 'success');
-        } else {
-          showToast('Kein gespeichertes Band direkt erreichbar – öffne Auswahldialog…', 'warning');
-          await connectBleSensor();
-        }
-      } catch (err) {
-        showToast('Direkt-Reconnect nicht möglich – öffne BLE-Auswahldialog…', 'warning');
-        await connectBleSensor();
-      }
-    }
-
-    async function subscribeBle(athlete) {
-      if (!athlete.device) return;
-      try {
-        const server = await athlete.device.gatt.connect();
-        const service = await server.getPrimaryService('heart_rate');
-        const char = await service.getCharacteristic('heart_rate_measurement');
-
-        if (athlete._hrHandler) char.removeEventListener('characteristicvaluechanged', athlete._hrHandler);
-        athlete._hrHandler = (ev) => {
-          const dv = ev.target.value;
-          const flags = dv.getUint8(0);
-          const bpm = (flags & 0x01) !== 0 ? dv.getUint16(1, true) : dv.getUint8(1);
-          if (bpm > 0 && bpm < 250) recordHr(athlete, bpm);
-        };
-        await char.startNotifications();
-        char.addEventListener('characteristicvaluechanged', athlete._hrHandler);
-
         try {
-          const bs = await server.getPrimaryService('battery_service');
-          const bc = await bs.getCharacteristic('battery_level');
-          athlete.battery = (await bc.readValue()).getUint8(0);
-        } catch (_) {}
-
-        stopReconnect(athlete);
-        athlete.status = 'connected';
-        renderTile(athlete);
-      } catch (_) {
-        athlete.status = 'reconnecting';
-        renderTile(athlete);
-        startReconnect(athlete);
-      }
-    }
-
-    function handleBleDisconnect(athlete) {
-      if (!state.athletes.some((a) => a.id === athlete.id)) return;
-      athlete.status = 'reconnecting';
-      athlete.hr = null;
-      renderTile(athlete);
-      startReconnect(athlete);
-    }
-
-    function startReconnect(athlete) {
-      if (athlete.sensorType !== 'ble' || athlete.reconnectTimer) return;
-      athlete.reconnectTimer = setInterval(async () => {
-        if (!state.athletes.some((a) => a.id === athlete.id)) {
-          stopReconnect(athlete);
-          return;
+          const decoded = new TextDecoder('utf-8', { fatal: false }).decode(dv.buffer.slice(dv.byteOffset, dv.byteOffset + dv.byteLength));
+          const printable = decoded.replace(/[\x00-\x1F\x7F-\x9F]/g, '').trim();
+          text = printable || '(Binärdaten)';
+        } catch (_) {
+          text = '(Binärdaten)';
         }
-        if (athlete.device?.gatt && !athlete.device.gatt.connected) {
-          try { await subscribeBle(athlete); } catch (_) {}
-        }
-      }, 3000);
-    }
-
-    function stopReconnect(athlete) {
-      if (athlete.reconnectTimer) {
-        clearInterval(athlete.reconnectTimer);
-        athlete.reconnectTimer = null;
       }
+      return { text, hex };
     }
 
-    // ==========================================================================
-    // MANUELLER ATHLET & DEMO-MODUS (3× Sportstech sPulse inkl. Profil-Persistenz)
-    // ==========================================================================
-    function addManualAthlete() {
-      if (state.athletes.length >= MAX_ATHLETES) {
-        showToast(`Maximal ${MAX_ATHLETES} Athleten möglich.`, 'warning');
-        return;
-      }
-      const nextNum = state.profiles.length + 1;
-      const profile = upsertProfile({
-        name: `Läufer ${nextNum}`,
-        bandNumber: '–',
-        hfMax: 195,
-        deviceId: null,
-        deviceName: '',
-      });
-      const ath = createLiveAthleteFromProfile(profile, 'manual');
-      state.athletes.push(ath);
-      renderAll();
-      showToast(`${ath.name} (ohne Sensor) hinzugefügt.`, 'info');
-    }
-
-    function toggleDemoMode() {
-      if (state.demoActive) {
-        clearInterval(state.demoTickId);
-        state.demoTickId = null;
-        state.athletes = state.athletes.filter((a) => a.sensorType !== 'demo');
-        state.demoActive = false;
-        document.getElementById('demoBtn').textContent = '▶ Demo starten (3× sPulse)';
-        renderAll();
+    async function runGattScan() {
+      if (!('bluetooth' in navigator)) {
+        showToast('Web Bluetooth ist in diesem Browser nicht verfügbar. Nutze „Demo-Diagnose anzeigen“.', 'danger');
         return;
       }
 
-      const demoSpecs = [
-        { devId: 'demo-spulse-01', devName: 'sPulse-01', name: 'Lukas', bandNumber: '1', hfMax: 198, base: 146, batt: 94 },
-        { devId: 'demo-spulse-02', devName: 'sPulse-02', name: 'Mia', bandNumber: '2', hfMax: 194, base: 152, batt: 87 },
-        { devId: 'demo-spulse-03', devName: 'sPulse-03', name: 'Jonas', bandNumber: '3', hfMax: 202, base: 141, batt: 81 },
+      const customRaw = document.getElementById('gattCustomUuidInput').value;
+      const customParsed = parseCustomServiceUuid(customRaw);
+      if (customRaw.trim() && customParsed === null) {
+        showToast('Ungültige Service-UUID (Format: 0xfff0 oder 128-Bit UUID).', 'warning');
+        return;
+      }
+
+      const optServices = [...GATT_OPTIONAL_SERVICES];
+      if (customParsed !== null && !optServices.includes(customParsed)) optServices.push(customParsed);
+
+      const statusBox = document.getElementById('gattStatusBox');
+      const resultsEl = document.getElementById('gattResults');
+      const scanBtn = document.getElementById('gattScanBtn');
+
+      try {
+        scanBtn.disabled = true;
+        statusBox.innerHTML = `<span>⏳ Wähle deinen Sportstech sPulse im Bluetooth-Dialog…</span>`;
+        const device = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: optServices,
+        });
+
+        statusBox.innerHTML = `<span>🔗 Verbinde mit <strong>${esc(device.name || 'Unbekannt')}</strong>…</span>`;
+        resultsEl.innerHTML = `<div style="padding:18px; text-align:center; color:var(--text-muted);">Lese GATT-Dienste und Characteristics aus…</div>`;
+
+        const server = await device.gatt.connect();
+        const services = await server.getPrimaryServices();
+        const parsedServices = [];
+
+        for (const svc of services) {
+          const svcUuid = svc.uuid.toLowerCase();
+          const isStandard = Boolean(STANDARD_SERVICE_NAMES[svcUuid]);
+          const svcObj = {
+            uuid: svcUuid,
+            label: STANDARD_SERVICE_NAMES[svcUuid] || (svcUuid === '6e400001-b5a3-f393-e0a9-e50e24dcca9e' ? 'Nordic UART Service (Custom)' : 'Herstellereigener Custom-Service'),
+            isCustom: !isStandard,
+            characteristics: [],
+          };
+
+          try {
+            const chars = await svc.getCharacteristics();
+            for (const ch of chars) {
+              const chUuid = ch.uuid.toLowerCase();
+              const props = [];
+              if (ch.properties.read) props.push('read');
+              if (ch.properties.write) props.push('write');
+              if (ch.properties.writeWithoutResponse) props.push('writeWithoutResponse');
+              if (ch.properties.notify) props.push('notify');
+              if (ch.properties.indicate) props.push('indicate');
+
+              let valueObj = null;
+              if (ch.properties.read) {
+                try {
+                  const dv = await ch.readValue();
+                  valueObj = decodeGattDataView(dv, chUuid);
+                } catch (readErr) {
+                  valueObj = { text: `(Lesen blockiert: ${readErr.message || 'Fehler'})`, hex: '' };
+                }
+              }
+
+              svcObj.characteristics.push({
+                uuid: chUuid,
+                label: STANDARD_CHAR_NAMES[chUuid] || 'Custom Characteristic',
+                props,
+                value: valueObj,
+              });
+            }
+          } catch (chErr) {
+            svcObj.error = chErr.message || 'Characteristics nicht lesbar';
+          }
+          parsedServices.push(svcObj);
+        }
+
+        const reportData = {
+          deviceName: device.name || 'Unbekanntes BLE-Gerät',
+          deviceId: device.id,
+          connected: server.connected,
+          scannedAt: new Date().toISOString(),
+          services: parsedServices,
+          isDemo: false,
+        };
+
+        renderGattReport(reportData);
+        showToast(`GATT-Diagnose abgeschlossen: ${parsedServices.length} Dienste gefunden.`, 'success');
+      } catch (err) {
+        if (err && err.name === 'NotFoundError') {
+          statusBox.innerHTML = `<span>Scan abgebrochen.</span>`;
+        } else {
+          statusBox.innerHTML = `<span style="color:var(--danger);">Fehler: ${esc(err.message || 'Verbindung fehlgeschlagen')}</span>`;
+          showToast(`GATT-Diagnose Fehler: ${err.message || 'Abbruch'}`, 'danger');
+        }
+      } finally {
+        scanBtn.disabled = false;
+      }
+    }
+
+    function runGattDemo() {
+      const demoData = {
+        deviceName: 'Sportstech sPulse (Demo)',
+        deviceId: 'demo-cl839-a4:c1:38:9f:2b:01',
+        connected: true,
+        scannedAt: new Date().toISOString(),
+        isDemo: true,
+        services: [
+          {
+            uuid: '0000180a-0000-1000-8000-00805f9b34fb',
+            label: 'Device Information (0x180A)',
+            isCustom: false,
+            characteristics: [
+              { uuid: '00002a29-0000-1000-8000-00805f9b34fb', label: 'Manufacturer Name', props: ['read'], value: { text: 'Chileaf Electronics', hex: '43 68 69 6C 65 61 66' } },
+              { uuid: '00002a24-0000-1000-8000-00805f9b34fb', label: 'Model Number', props: ['read'], value: { text: 'CL839 / sPulse', hex: '43 4C 38 33 39' } },
+              { uuid: '00002a26-0000-1000-8000-00805f9b34fb', label: 'Firmware Revision', props: ['read'], value: { text: 'V2.1.4_ST', hex: '56 32 2E 31 2E 34' } },
+              { uuid: '00002a27-0000-1000-8000-00805f9b34fb', label: 'Hardware Revision', props: ['read'], value: { text: 'HW_1.2', hex: '48 57 5F 31 2E 32' } },
+            ],
+          },
+          {
+            uuid: '0000180d-0000-1000-8000-00805f9b34fb',
+            label: 'Heart Rate Service (0x180D)',
+            isCustom: false,
+            characteristics: [
+              { uuid: '00002a37-0000-1000-8000-00805f9b34fb', label: 'Heart Rate Measurement', props: ['notify'], value: null },
+              { uuid: '00002a38-0000-1000-8000-00805f9b34fb', label: 'Body Sensor Location', props: ['read'], value: { text: '(Binärdaten)', hex: '02' } },
+            ],
+          },
+          {
+            uuid: '0000180f-0000-1000-8000-00805f9b34fb',
+            label: 'Battery Service (0x180F)',
+            isCustom: false,
+            characteristics: [
+              { uuid: '00002a19-0000-1000-8000-00805f9b34fb', label: 'Battery Level', props: ['read', 'notify'], value: { text: '88 %', hex: '58' } },
+            ],
+          },
+          {
+            uuid: '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
+            label: 'Nordic UART Service (Custom)',
+            isCustom: true,
+            characteristics: [
+              { uuid: '6e400002-b5a3-f393-e0a9-e50e24dcca9e', label: 'Nordic UART RX (Write)', props: ['write', 'writeWithoutResponse'], value: null },
+              { uuid: '6e400003-b5a3-f393-e0a9-e50e24dcca9e', label: 'Nordic UART TX (Notify)', props: ['notify'], value: null },
+            ],
+          },
+          {
+            uuid: '0000fff0-0000-1000-8000-00805f9b34fb',
+            label: 'Herstellereigener Custom-Service',
+            isCustom: true,
+            characteristics: [
+              { uuid: '0000fff1-0000-1000-8000-00805f9b34fb', label: 'Custom Characteristic', props: ['read', 'notify'], value: { text: '(Binärdaten)', hex: 'FF 04 01 00' } },
+              { uuid: '0000fff2-0000-1000-8000-00805f9b34fb', label: 'Custom Characteristic', props: ['write', 'writeWithoutResponse'], value: null },
+            ],
+          },
+        ],
+      };
+      renderGattReport(demoData);
+      showToast('Demo-GATT-Diagnose angezeigt.', 'info');
+    }
+
+    function renderGattReport(data) {
+      const statusBox = document.getElementById('gattStatusBox');
+      const resultsEl = document.getElementById('gattResults');
+      const copyBtn = document.getElementById('gattCopyBtn');
+
+      const customCount = data.services.filter((s) => s.isCustom).length;
+      statusBox.innerHTML = `
+        <span><strong>${esc(data.deviceName)}</strong> · ID: <span class="tabular">${esc(shortDeviceId(data.deviceId))}</span></span>
+        <span>${data.connected ? '🟢 Verbunden' : '⚪ Getrennt'} · ${data.services.length} Dienste (${customCount} Custom)</span>`;
+
+      // Klartext-Bericht zum Kopieren aufbauen
+      const lines = [
+        `=== TrackPulse Coach – BLE GATT-Diagnosebericht ===`,
+        `Zeitpunkt: ${formatDateTimeDe(data.scannedAt)}`,
+        `Gerät: ${data.deviceName}${data.isDemo ? ' [DEMO]' : ''}`,
+        `Device-ID: ${data.deviceId}`,
+        `Status: ${data.connected ? 'Verbunden' : 'Getrennt'}`,
+        `Gefundene Primary Services: ${data.services.length} (davon Custom: ${customCount})`,
+        ``,
       ];
 
-      const now = Date.now();
-      let autoMatchedCount = 0;
+      resultsEl.innerHTML = data.services.map((svc) => {
+        lines.push(`[SERVICE] ${svc.label} | UUID: ${svc.uuid}${svc.isCustom ? ' [CUSTOM / MÖGLICHER SPEICHERDIENST]' : ''}`);
+        const charsHtml = (svc.characteristics || []).map((ch) => {
+          const propStr = ch.props.length ? ch.props.join(', ') : 'keine';
+          lines.push(`  - [CHAR] ${ch.label} | UUID: ${ch.uuid} | Props: ${propStr}`);
+          if (ch.value) {
+            lines.push(`    Wert (Text): ${ch.value.text}${ch.value.hex ? ` | Hex: ${ch.value.hex}` : ''}`);
+          }
+          return `
+            <div class="gatt-char-row">
+              <div style="font-weight:800;">${esc(ch.label)}</div>
+              <div style="font-size:0.72rem; color:var(--text-muted); word-break:break-all;">${esc(ch.uuid)}</div>
+              <div>${ch.props.map((p) => `<span class="prop-tag">${esc(p)}</span>`).join('') || '<span class="prop-tag">–</span>'}</div>
+              ${ch.value ? `<div class="gatt-val-box"><strong>Text:</strong> ${esc(ch.value.text)}${ch.value.hex ? `<br/><strong>Hex:</strong> ${esc(ch.value.hex)}` : ''}</div>` : ''}
+            </div>`;
+        }).join('');
+        lines.push('');
 
-      for (const d of demoSpecs) {
-        if (state.athletes.length >= MAX_ATHLETES) break;
-        if (state.athletes.some((a) => a.deviceId === d.devId)) continue;
+        return `
+          <div class="gatt-service-card ${svc.isCustom ? 'custom' : ''}">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
+              <div>
+                <div style="font-weight:900; font-size:0.92rem;">${esc(svc.label)}</div>
+                <div style="font-size:0.74rem; color:var(--text-muted); word-break:break-all;">${esc(svc.uuid)}</div>
+              </div>
+              <span class="pill">${svc.characteristics.length} Char(s)</span>
+            </div>
+            ${svc.isCustom ? `<div class="gatt-custom-hint">⚠️ Herstellereigener Dienst – möglicher Speicher-/Steuerungsdienst der Chileaf/sPulse-Firmware</div>` : ''}
+            ${svc.error ? `<div style="color:var(--danger); font-size:0.78rem; margin-top:6px;">${esc(svc.error)}</div>` : charsHtml}
+          </div>`;
+      }).join('');
 
-        const found = findProfileByDevice(d.devId, d.devName);
-        let profile;
-        if (found) {
-          profile = found.profile;
-          profile.lastSeen = new Date().toISOString();
-          autoMatchedCount++;
-        } else {
-          profile = upsertProfile({
-            name: d.name,
-            bandNumber: d.bandNumber,
-            hfMax: d.hfMax,
-            deviceId: d.devId,
-            deviceName: d.devName,
-          });
-        }
-
-        const ath = createLiveAthleteFromProfile(profile, 'demo');
-        ath.status = 'connected';
-        ath.hr = d.base;
-        ath.lastHr = d.base;
-        ath.lastHrTs = now;
-        ath.battery = d.batt;
-        for (let i = 15; i >= 1; i--) {
-          ath.history.push({ t: now - i * 1000, hr: d.base - 3 + Math.round(Math.random() * 6) });
-        }
-        state.athletes.push(ath);
-      }
-
-      saveProfiles();
-      state.demoActive = true;
-      state.demoPhase = 0;
-      document.getElementById('demoBtn').textContent = '■ Demo stoppen';
-      state.demoTickId = setInterval(demoTick, 1000);
-      renderAll();
-
-      if (autoMatchedCount > 0) {
-        showToast(`Demo aktiv: ${autoMatchedCount}× sPulse automatisch gespeicherten Profilen zugeordnet!`, 'success');
-      } else {
-        showToast('Demo aktiv (3× Sportstech sPulse). Profile wurden im localStorage angelegt.', 'success');
-      }
+      state.lastGattReport = lines.join('\n');
+      copyBtn.disabled = false;
     }
 
-    function demoTick() {
-      state.demoPhase++;
-      state.athletes.filter((a) => a.sensorType === 'demo').forEach((a, idx) => {
-        // Simulierter Signalverlust auf der 400m-Gegengeraden während des Laufs
-        const cycle = (state.demoPhase + idx * 6) % 38;
-        if (a.runState === 'running' && cycle >= 15 && cycle <= 21) {
-          if (a.status !== 'reconnecting') {
-            a.status = 'reconnecting';
-            a.hr = null;
-            renderTile(a);
-          }
+    function copyGattReport() {
+      if (!state.lastGattReport) return;
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = state.lastGattReport;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (ok) {
+          showToast('Diagnose-Bericht in die Zwischenablage kopiert!', 'success');
           return;
         }
+      } catch (_) {}
 
-        let hr = a.lastHr || 145;
-        if (a.runState === 'running') {
-          hr = Math.min(a.hfMax, hr + 1.2 + Math.random() * 1.5);
-        } else if (a.recovery && a.recovery.active) {
-          hr = Math.max(Math.round(a.hfMax * 0.55), hr - (0.65 + Math.random() * 0.55));
-        } else {
-          hr = Math.max(108, Math.min(156, hr + (Math.random() * 2 - 1)));
-        }
-        recordHr(a, hr);
-      });
-    }
-
-    function recordHr(athlete, bpm) {
-      const now = Date.now();
-      athlete.hr = Math.round(bpm);
-      athlete.lastHr = athlete.hr;
-      athlete.lastHrTs = now;
-      athlete.status = 'connected';
-      athlete.history.push({ t: now, hr: athlete.hr });
-      while (athlete.history.length > 0 && athlete.history[0].t < now - 60000) athlete.history.shift();
-      renderTile(athlete);
-    }
-
-    function getZone(bpm, hfMax) {
-      if (!bpm || !hfMax) return { cls: 'z1', label: '–', pct: 0, badge: 'var(--z1-badge)', stroke: 'var(--z1-stroke)' };
-      const pct = Math.min(115, Math.round((bpm / hfMax) * 100));
-      if (pct < 60) return { cls: 'z1', label: 'Z1', pct, badge: 'var(--z1-badge)', stroke: 'var(--z1-stroke)' };
-      if (pct < 70) return { cls: 'z2', label: 'Z2', pct, badge: 'var(--z2-badge)', stroke: 'var(--z2-stroke)' };
-      if (pct < 80) return { cls: 'z3', label: 'Z3', pct, badge: 'var(--z3-badge)', stroke: 'var(--z3-stroke)' };
-      if (pct < 90) return { cls: 'z4', label: 'Z4', pct, badge: 'var(--z4-badge)', stroke: 'var(--z4-stroke)' };
-      return { cls: 'z5', label: 'Z5', pct, badge: 'var(--z5-badge)', stroke: 'var(--z5-stroke)' };
-    }
-
-    // ==========================================================================
-    // STOPPUHR-ENGINE (60fps rAF) & ERHOLUNGSPULS (60s & 120s)
-    // ==========================================================================
-    function getMasterMs(nowPerf = performance.now()) {
-      if (!state.master.running) return state.master.accumulatedMs;
-      return state.master.accumulatedMs + (nowPerf - state.master.startPerf);
-    }
-
-    function ensureMasterRunning(nowPerf = performance.now()) {
-      if (!state.master.running) {
-        state.master.running = true;
-        state.master.startPerf = nowPerf;
-        const pill = document.getElementById('swStatePill');
-        pill.textContent = 'Läuft';
-        pill.style.background = 'rgba(16,185,129,0.22)';
-      }
-    }
-
-    function markUnsaved() {
-      state.hasUnsavedTimes = true;
-      document.getElementById('unsavedPill').classList.remove('hidden');
-    }
-
-    function clearUnsavedFlag() {
-      state.hasUnsavedTimes = false;
-      document.getElementById('unsavedPill').classList.add('hidden');
-    }
-
-    function animationLoop(nowPerf) {
-      // 1. Hauptuhr
-      const masterEl = document.getElementById('masterStopwatch');
-      if (masterEl) masterEl.textContent = formatTime(getMasterMs(nowPerf));
-
-      // 2. Auto-Versatz Queue
-      if (state.staggerQueue.length > 0) {
-        const nextItem = state.staggerQueue[0];
-        const remMs = nextItem.targetPerf - nowPerf;
-        const nextAth = state.athletes.find((a) => a.id === nextItem.athleteId);
-
-        if (remMs <= 0) {
-          state.staggerQueue.shift();
-          if (nextAth && nextAth.runState === 'queued') {
-            startAthleteRun(nextAth.id, nextItem.targetPerf);
-            playBeep(1175, 200, 0.35);
-          }
-          updateStaggerBanner();
-        } else {
-          const remSecCeil = Math.ceil(remMs / 1000);
-          if (remSecCeil <= 3 && remSecCeil >= 1 && nextItem.lastBeepSec !== remSecCeil) {
-            nextItem.lastBeepSec = remSecCeil;
-            playBeep(660, 100, 0.25);
-          }
-          const cdEl = document.getElementById('staggerCountdownVal');
-          if (cdEl) cdEl.textContent = `${(remMs / 1000).toFixed(1)} s`;
-        }
-      }
-
-      // 3. Athleten-Uhren, Erholungs-Timer (60s & 120s) & Signal-Alter
-      const nowEpoch = Date.now();
-      for (const a of state.athletes) {
-        const timerEl = document.getElementById(`ath-time-${a.id}`);
-        if (a.runState === 'running' && timerEl) {
-          timerEl.textContent = formatTime(nowPerf - a.startPerf);
-        } else if (a.runState === 'queued' && timerEl) {
-          const q = state.staggerQueue.find((x) => x.athleteId === a.id);
-          if (q) timerEl.textContent = `Start in ${Math.max(0, (q.targetPerf - nowPerf) / 1000).toFixed(1)}s`;
-        }
-
-        // Signal-Alter aktualisieren wenn abgerissen
-        if (a.sensorType !== 'manual' && a.status !== 'connected' && a.lastHrTs > 0) {
-          const staleEl = document.getElementById(`ath-stale-${a.id}`);
-          if (staleEl) {
-            const ageSec = Math.max(1, Math.floor((nowEpoch - a.lastHrTs) / 1000));
-            staleEl.textContent = `Letzter Wert vor ${ageSec} s`;
-          }
-        }
-
-        // Individueller Erholungspuls-Timer (misst automatisch bei 60s und 120s)
-        if (a.recovery && a.recovery.active) {
-          const elapsedSec = Math.floor((nowPerf - a.recovery.startPerf) / 1000);
-          const recEl = document.getElementById(`ath-rec-${a.id}`);
-          if (recEl) recEl.textContent = `${elapsedSec} s`;
-
-          // 60s-Messung
-          if (!a.recovery.done60 && elapsedSec >= 60) {
-            a.recovery.done60 = true;
-            const hrNow = a.hr ?? a.lastHr ?? a.recovery.finishHr;
-            a.recovery.rec60Hr = hrNow;
-            a.recovery.rec60Drop = a.recovery.finishHr !== null && hrNow !== null ? a.recovery.finishHr - hrNow : null;
-            playBeep(784, 150, 0.3);
-            renderTile(a);
-            showToast(`60s Erholung ${a.name}: ${hrNow ?? '–'} bpm (${a.recovery.rec60Drop !== null ? '-' + a.recovery.rec60Drop : '–'})`, 'success');
-          }
-
-          // 120s-Messung
-          if (!a.recovery.done120 && elapsedSec >= 120) {
-            a.recovery.done120 = true;
-            a.recovery.active = false;
-            const hrNow = a.hr ?? a.lastHr ?? a.recovery.finishHr;
-            a.recovery.rec120Hr = hrNow;
-            a.recovery.rec120Drop = a.recovery.finishHr !== null && hrNow !== null ? a.recovery.finishHr - hrNow : null;
-            playBeep(784, 140, 0.3);
-            setTimeout(() => playBeep(1046, 220, 0.3), 160);
-            renderTile(a);
-            showToast(`120s Erholung ${a.name}: ${hrNow ?? '–'} bpm (${a.recovery.rec120Drop !== null ? '-' + a.recovery.rec120Drop : '–'})`, 'success');
-          }
-        }
-      }
-
-      requestAnimationFrame(animationLoop);
-    }
-
-    function updateStaggerBanner() {
-      const banner = document.getElementById('staggerBanner');
-      if (state.staggerQueue.length === 0) {
-        banner.classList.add('hidden');
-        return;
-      }
-      const nextAth = state.athletes.find((a) => a.id === state.staggerQueue[0].athleteId);
-      document.getElementById('staggerNextName').textContent = nextAth ? `${nextAth.name} (Band #${nextAth.bandNumber})` : '–';
-      banner.classList.remove('hidden');
-    }
-
-    function cancelStaggerQueue() {
-      state.staggerQueue.forEach((q) => {
-        const a = state.athletes.find((x) => x.id === q.athleteId);
-        if (a && a.runState === 'queued') {
-          a.runState = 'ready';
-          renderTile(a);
-        }
-      });
-      state.staggerQueue = [];
-      updateStaggerBanner();
-      showToast('Auto-Versatz abgebrochen.', 'warning');
-    }
-
-    function handleMainStart() {
-      ensureAudioCtx();
-      if (state.athletes.length === 0) {
-        showToast('Bitte zuerst Athleten verbinden oder Demo starten.', 'warning');
-        return;
-      }
-      const now = performance.now();
-      const ready = state.athletes.filter((a) => a.runState === 'ready');
-
-      if (state.settings.startMode === 'mass') {
-        if (ready.length === 0) return showToast('Keine bereiten Athleten. Nutze Reset.', 'warning');
-        ensureMasterRunning(now);
-        ready.forEach((a) => startAthleteRun(a.id, now));
-        playBeep(1175, 220, 0.35);
-        showToast(`Massenstart für ${ready.length} Athleten!`, 'success');
-      } else if (state.settings.startMode === 'manual') {
-        ensureMasterRunning(now);
-        playBeep(880, 120, 0.25);
-        showToast('Hauptuhr läuft – starte jeden Athleten manuell in seiner Kachel.', 'info');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(state.lastGattReport)
+          .then(() => showToast('Diagnose-Bericht in die Zwischenablage kopiert!', 'success'))
+          .catch(() => showToast('Kopieren fehlgeschlagen.', 'danger'));
       } else {
-        if (ready.length === 0) return showToast('Keine bereiten Athleten für Staffelstart.', 'warning');
-        state.staggerQueue = [];
-        ensureMasterRunning(now);
-        const first = ready[0];
-        startAthleteRun(first.id, now);
-        playBeep(1175, 220, 0.35);
-
-        const stepMs = state.settings.staggerSeconds * 1000;
-        for (let i = 1; i < ready.length; i++) {
-          const ath = ready[i];
-          ath.runState = 'queued';
-          state.staggerQueue.push({ athleteId: ath.id, targetPerf: now + i * stepMs, lastBeepSec: null });
-          renderTile(ath);
-        }
-        updateStaggerBanner();
-        showToast(`Staffelstart (+${state.settings.staggerSeconds}s): ${first.name} gestartet!`, 'success');
+        showToast('Kopieren in diesem Browser nicht unterstützt.', 'warning');
       }
-    }
-
-    function startAthleteRun(athleteId, customNow = null) {
-      ensureAudioCtx();
-      const a = state.athletes.find((x) => x.id === athleteId);
-      if (!a) return;
-      const now = customNow !== null ? customNow : performance.now();
-      ensureMasterRunning(now);
-
-      state.staggerQueue = state.staggerQueue.filter((q) => q.athleteId !== a.id);
-      updateStaggerBanner();
-
-      a.runState = 'running';
-      a.startPerf = now;
-      a.startOffsetMs = Math.max(0, Math.round(getMasterMs(now)));
-      a.finishMs = null;
-      a.finishMetrics = null;
-      a.finishHr = null;
-      a.splits = [];
-      a.recovery = null;
-      renderTile(a);
-    }
-
-    function recordSplit(athleteId, sharedNow = null) {
-      const a = state.athletes.find((x) => x.id === athleteId);
-      if (!a || a.runState !== 'running') return;
-
-      const now = sharedNow !== null ? sharedNow : performance.now();
-      const elapsedMs = Math.max(100, Math.round(now - a.startPerf));
-      const prevMs = a.splits.length > 0 ? a.splits[a.splits.length - 1].elapsedMs : 0;
-      const prevDist = a.splits.length > 0 ? a.splits[a.splits.length - 1].distM : 0;
-
-      const deltaMs = Math.max(50, elapsedMs - prevMs);
-      const segDist = state.settings.splitDist;
-      const distM = prevDist + segDist;
-      const m = calcMetrics(segDist, deltaMs);
-      const hr = a.hr ?? a.lastHr ?? null;
-
-      a.splits.push({
-        splitIndex: a.splits.length + 1,
-        distM,
-        elapsedMs,
-        deltaMs,
-        paceMinKm: m.paceMinKm,
-        speedMs: m.speedMs,
-        hr,
-      });
-
-      markUnsaved();
-      renderTile(a);
-      if (sharedNow === null) {
-        playBeep(980, 70, 0.2);
-        showToast(`${a.name} · ${distM} m: ${formatTime(elapsedMs)} (${m.paceMinKm}/km)`, 'info');
-      }
-    }
-
-    function finishAthlete(athleteId, sharedNow = null) {
-      const a = state.athletes.find((x) => x.id === athleteId);
-      if (!a || a.runState !== 'running') return;
-
-      const now = sharedNow !== null ? sharedNow : performance.now();
-      const finishMs = Math.max(100, Math.round(now - a.startPerf));
-      const prevDist = a.splits.length > 0 ? a.splits[a.splits.length - 1].distM : 0;
-      const finalDist = state.settings.totalDist > prevDist ? state.settings.totalDist : prevDist + state.settings.splitDist;
-      const m = calcMetrics(finalDist, finishMs);
-      const hr = a.hr ?? a.lastHr ?? null;
-
-      a.runState = 'finished';
-      a.finishMs = finishMs;
-      a.finishMetrics = { ...m, distM: finalDist };
-      a.finishHr = hr;
-      markUnsaved();
-
-      if (state.settings.autoRecovery) {
-        startAthleteRecovery(a.id, now, hr);
-      }
-
-      renderTile(a);
-      if (sharedNow === null) {
-        playBeep(1320, 180, 0.3);
-        showToast(`🏁 ${a.name} im Ziel: ${formatTime(finishMs)} (${m.paceMinKm}/km)`, 'success');
-      }
-    }
-
-    function startAthleteRecovery(athleteId, customNow = null, customFinishHr = undefined) {
-      const a = state.athletes.find((x) => x.id === athleteId);
-      if (!a) return;
-      const now = customNow !== null ? customNow : performance.now();
-      const refHr = customFinishHr !== undefined ? customFinishHr : (a.finishHr ?? a.hr ?? a.lastHr ?? null);
-      a.recovery = {
-        active: true,
-        startPerf: now,
-        finishHr: refHr,
-        done60: false,
-        rec60Hr: null,
-        rec60Drop: null,
-        done120: false,
-        rec120Hr: null,
-        rec120Drop: null,
-      };
-      renderTile(a);
-    }
-
-    function startAllRecoveryManual() {
-      if (state.athletes.length === 0) return showToast('Keine Athleten aktiv.', 'warning');
-      const now = performance.now();
-      state.athletes.forEach((a) => startAthleteRecovery(a.id, now));
-      playBeep(700, 120, 0.25);
-      showToast('Erholungstimer (60s / 120s) für alle Athleten gestartet.', 'info');
-    }
-
-    function splitAllRunning() {
-      const running = state.athletes.filter((a) => a.runState === 'running');
-      if (running.length === 0) return showToast('Aktuell läuft kein Athlet.', 'warning');
-      const now = performance.now();
-      running.forEach((a) => recordSplit(a.id, now));
-      playBeep(980, 90, 0.25);
-      showToast(`Zwischenzeit für ${running.length} Athleten gespeichert.`, 'info');
-    }
-
-    function finishAllRunning() {
-      const running = state.athletes.filter((a) => a.runState === 'running');
-      if (running.length === 0) return showToast('Aktuell läuft kein Athlet.', 'warning');
-      const now = performance.now();
-      running.forEach((a) => finishAthlete(a.id, now));
-      playBeep(1320, 200, 0.3);
-      showToast(`🏁 ${running.length} Athleten im Ziel gestoppt!`, 'success');
-    }
-
-    function resetAthleteReady(athleteId) {
-      const a = state.athletes.find((x) => x.id === athleteId);
-      if (!a) return;
-      a.runState = 'ready';
-      a.startPerf = 0;
-      a.startOffsetMs = 0;
-      a.finishMs = null;
-      a.finishMetrics = null;
-      a.finishHr = null;
-      a.splits = [];
-      a.recovery = null;
-      renderTile(a);
-    }
-
-    function requestResetAll() {
-      if (state.hasUnsavedTimes) {
-        openConfirmModal(
-          'Ungespeicherte Zeiten vorhanden',
-          'Du hast Zeiten in dieser Einheit, die noch nicht in der Historie gespeichert wurden. Möchtest du vorher speichern?',
-          [
-            { label: 'Abbrechen', cls: 'btn-outline', onClick: closeConfirmModal },
-            { label: 'Verwerfen & Reset', cls: 'btn-danger', onClick: () => { closeConfirmModal(); executeResetAll(); } },
-            { label: '💾 Speichern & Reset', cls: 'btn-success', onClick: () => { closeConfirmModal(); saveCurrentSessionToHistory(); executeResetAll(); } },
-          ]
-        );
-      } else {
-        executeResetAll();
-      }
-    }
-
-    function executeResetAll() {
-      state.master.running = false;
-      state.master.accumulatedMs = 0;
-      state.master.startPerf = 0;
-      state.staggerQueue = [];
-      updateStaggerBanner();
-      clearUnsavedFlag();
-
-      const pill = document.getElementById('swStatePill');
-      pill.textContent = 'Bereit';
-      pill.style.background = '';
-
-      state.athletes.forEach((a) => {
-        a.runState = 'ready';
-        a.startPerf = 0;
-        a.startOffsetMs = 0;
-        a.finishMs = null;
-        a.finishMetrics = null;
-        a.finishHr = null;
-        a.splits = [];
-        a.recovery = null;
-      });
-      renderGrid();
-      showToast('Stoppuhr zurückgesetzt.', 'info');
-    }
-
-    // ==========================================================================
-    // PERSISTENTE TRAININGSHISTORIE & CSV-EXPORT
-    // ==========================================================================
-    function buildCurrentSessionObject() {
-      const participants = state.athletes.filter((a) => a.finishMs !== null || a.splits.length > 0 || a.recovery !== null);
-      if (participants.length === 0) return null;
-
-      const titleVal = document.getElementById('sessionTitleInput').value.trim();
-      return {
-        id: uid('sess'),
-        timestamp: new Date().toISOString(),
-        title: titleVal || `${state.settings.totalDist}m Einheit`,
-        distanceM: state.settings.totalDist,
-        splitDistanceM: state.settings.splitDist,
-        startMode: state.settings.startMode,
-        staggerSec: state.settings.staggerSeconds,
-        athletes: participants.map((a) => ({
-          name: a.name,
-          bandNumber: a.bandNumber,
-          hfMax: a.hfMax,
-          deviceName: a.deviceName || '',
-          startOffsetMs: a.startOffsetMs || 0,
-          splits: a.splits.map((s) => ({ ...s })),
-          finishMs: a.finishMs,
-          paceMinKm: a.finishMetrics ? a.finishMetrics.paceMinKm : null,
-          speedMs: a.finishMetrics ? a.finishMetrics.speedMs : null,
-          speedKmh: a.finishMetrics ? a.finishMetrics.speedKmh : null,
-          proj400Ms: a.finishMetrics ? a.finishMetrics.proj400Ms : null,
-          finishHr: a.finishHr ?? a.recovery?.finishHr ?? null,
-          rec60Hr: a.recovery?.rec60Hr ?? null,
-          rec60Drop: a.recovery?.rec60Drop ?? null,
-          rec120Hr: a.recovery?.rec120Hr ?? null,
-          rec120Drop: a.recovery?.rec120Drop ?? null,
-        })),
-      };
-    }
-
-    function saveCurrentSessionToHistory() {
-      const session = buildCurrentSessionObject();
-      if (!session) {
-        showToast('Noch keine Zeiten oder Erholungspulse zum Speichern vorhanden.', 'warning');
-        return;
-      }
-      state.history.unshift(session);
-      if (saveHistory()) {
-        clearUnsavedFlag();
-        document.getElementById('sessionTitleInput').value = '';
-        updateBadges();
-        showToast(`Einheit „${session.title}“ in Historie gespeichert!`, 'success');
-      }
-    }
-
-    function exportCurrentCsv() {
-      const session = buildCurrentSessionObject();
-      if (!session) {
-        showToast('Keine aktuellen Zeiten zum Exportieren vorhanden.', 'warning');
-        return;
-      }
-      downloadSessionCsv(session);
-    }
-
-    function exportHistorySessionCsv(sessionId) {
-      const session = state.history.find((s) => s.id === sessionId);
-      if (!session) return;
-      downloadSessionCsv(session);
-    }
-
-    function downloadSessionCsv(session) {
-      const header = [
-        'Datum/Uhrzeit', 'Titel', 'Startmodus', 'Athlet', 'Band', 'Sensor',
-        'Typ', 'Start-Versatz', 'Distanz (m)', 'Gesamtzeit', 'Abschnitt (+Delta)',
-        'Pace (min/km)', 'm/s', 'km/h', '400m-Hochrechnung', 'Puls (bpm)',
-        'Endpuls (bpm)', 'Erholung 60s (bpm)', 'Abfall 60s', 'Erholung 120s (bpm)', 'Abfall 120s',
-      ].join(';');
-
-      const rows = [];
-      const dt = formatDateTimeDe(session.timestamp);
-      const sm = startModeLabel(session.startMode, session.staggerSec);
-
-      for (const a of session.athletes) {
-        // Zwischenzeiten
-        for (const sp of a.splits) {
-          rows.push([
-            csvQ(dt), csvQ(session.title), csvQ(sm), csvQ(a.name), csvQ(a.bandNumber), csvQ(a.deviceName),
-            csvQ(`Zwischenzeit #${sp.splitIndex}`), formatOffset(a.startOffsetMs), sp.distM,
-            formatTime(sp.elapsedMs), `+${formatTime(sp.deltaMs)}`,
-            sp.paceMinKm, String(sp.speedMs).replace('.', ','), '', '',
-            sp.hr ?? '', '', '', '', '', '',
-          ].join(';'));
-        }
-        // Ziel / Zusammenfassung
-        rows.push([
-          csvQ(dt), csvQ(session.title), csvQ(sm), csvQ(a.name), csvQ(a.bandNumber), csvQ(a.deviceName),
-          csvQ('Ziel / Einheit'), formatOffset(a.startOffsetMs), session.distanceM,
-          a.finishMs !== null ? formatTime(a.finishMs) : '', '',
-          a.paceMinKm ?? '',
-          a.speedMs !== null ? String(a.speedMs).replace('.', ',') : '',
-          a.speedKmh !== null ? String(a.speedKmh).replace('.', ',') : '',
-          a.proj400Ms !== null ? format400(a.proj400Ms) : '',
-          a.finishHr ?? '', a.finishHr ?? '',
-          a.rec60Hr ?? '', a.rec60Drop ?? '',
-          a.rec120Hr ?? '', a.rec120Drop ?? '',
-        ].join(';'));
-      }
-
-      const blob = new Blob(['\uFEFF' + [header, ...rows].join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-      const dateStr = session.timestamp.slice(0, 10);
-      triggerDownload(blob, `TrackPulse_${dateStr}_${session.distanceM}m.csv`);
-      showToast('CSV-Datei heruntergeladen.', 'success');
-    }
-
-    function csvQ(v) { return `"${String(v ?? '').replace(/"/g, '""')}"`; }
-
-    function triggerDownload(blob, filename) {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    }
-
-    // ==========================================================================
-    // JSON-BACKUP & RESTORE
-    // ==========================================================================
-    function exportBackupJson() {
-      const payload = {
-        app: 'TrackPulse Coach',
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        profiles: state.profiles,
-        history: state.history,
-        settings: state.settings,
-      };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8;' });
-      const dateStr = new Date().toISOString().slice(0, 10);
-      triggerDownload(blob, `trackpulse-backup-${dateStr}.json`);
-      showToast(`Backup exportiert (${state.profiles.length} Profile, ${state.history.length} Einheiten).`, 'success');
-    }
-
-    function handleBackupFileSelected(ev) {
-      const file = ev.target.files?.[0];
-      ev.target.value = '';
-      if (!file) return;
-
-      const reader = new FileReader();
-      reader.onload = () => {
-        try {
-          const data = JSON.parse(reader.result);
-          if (!data || (!Array.isArray(data.profiles) && !Array.isArray(data.history))) {
-            showToast('Ungültige Backup-Datei: Keine gültigen TrackPulse-Daten gefunden.', 'danger');
-            return;
-          }
-          const pCount = Array.isArray(data.profiles) ? data.profiles.length : 0;
-          const hCount = Array.isArray(data.history) ? data.history.length : 0;
-
-          openConfirmModal(
-            'Backup importieren',
-            `Gefunden: ${pCount} Profile und ${hCount} Trainingseinheiten. Wie sollen die Daten importiert werden?`,
-            [
-              { label: 'Abbrechen', cls: 'btn-outline', onClick: closeConfirmModal },
-              { label: 'Ersetzen', cls: 'btn-danger', onClick: () => { closeConfirmModal(); applyBackupImport(data, 'replace'); } },
-              { label: 'Zusammenführen (Merge)', cls: 'btn-success', onClick: () => { closeConfirmModal(); applyBackupImport(data, 'merge'); } },
-            ]
-          );
-        } catch (_) {
-          showToast('Fehler beim Lesen der JSON-Datei.', 'danger');
-        }
-      };
-      reader.readAsText(file);
-    }
-
-    function applyBackupImport(data, mode) {
-      let addedP = 0, addedH = 0;
-
-      if (mode === 'replace') {
-        state.profiles = Array.isArray(data.profiles) ? data.profiles : [];
-        state.history = Array.isArray(data.history) ? data.history : [];
-        addedP = state.profiles.length;
-        addedH = state.history.length;
-      } else {
-        // Merge ohne Duplikate anhand profileId / id
-        const existingPIds = new Set(state.profiles.map((p) => p.profileId));
-        (data.profiles || []).forEach((p) => {
-          if (p.profileId && !existingPIds.has(p.profileId)) {
-            state.profiles.push(p);
-            existingPIds.add(p.profileId);
-            addedP++;
-          }
-        });
-        const existingHIds = new Set(state.history.map((h) => h.id));
-        (data.history || []).forEach((h) => {
-          if (h.id && !existingHIds.has(h.id)) {
-            state.history.push(h);
-            existingHIds.add(h.id);
-            addedH++;
-          }
-        });
-        state.history.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
-      }
-
-      if (data.settings) {
-        state.settings = { ...state.settings, ...data.settings };
-        saveSettings();
-        applySettingsUI();
-      }
-      saveProfiles();
-      saveHistory();
-      renderAll();
-      showToast(`Import erfolgreich (${mode === 'merge' ? 'Merge' : 'Ersetzt'}): ${addedP} Profile, ${addedH} Einheiten.`, 'success');
-    }
-
-    // ==========================================================================
-    // RENDERING: LIVE-KACHELN, HISTORIE & PROFILE
-    // ==========================================================================
-    function updateBadges() {
-      document.getElementById('sensorCountPill').textContent = `${state.athletes.length} / ${MAX_ATHLETES} Athleten`;
-      document.getElementById('historyBadge').textContent = String(state.history.length);
-      document.getElementById('profilesBadge').textContent = String(state.profiles.length);
-    }
-
-    function renderAll() {
-      updateBadges();
-      renderGrid();
-      if (state.activeTab === 'history') renderHistoryView();
-      if (state.activeTab === 'profiles') renderProfilesView();
-    }
-
-    function renderGrid() {
-      const empty = document.getElementById('emptyState');
-      const grid = document.getElementById('athleteGrid');
-      if (state.athletes.length === 0) {
-        empty.classList.remove('hidden');
-        grid.classList.add('hidden');
-        grid.innerHTML = '';
-        return;
-      }
-      empty.classList.add('hidden');
-      grid.classList.remove('hidden');
-      grid.innerHTML = state.athletes.map(buildTileHtml).join('');
-    }
-
-    function renderTile(a) {
-      const el = document.getElementById(`tile-${a.id}`);
-      if (!el) return renderGrid();
-      el.outerHTML = buildTileHtml(a);
-    }
-
-    function buildTileHtml(a) {
-      const isLive = a.status === 'connected' && a.hr !== null;
-      const showHr = isLive ? a.hr : a.lastHr;
-      const z = getZone(showHr, a.hfMax);
-      const ageSec = a.lastHrTs ? Math.max(1, Math.floor((Date.now() - a.lastHrTs) / 1000)) : 0;
-
-      // Status-Pill
-      let statusHtml = '';
-      if (a.sensorType === 'manual') {
-        statusHtml = `<span class="pill"><span class="status-dot dot-off"></span>Kein Sensor</span>`;
-      } else if (isLive) {
-        statusHtml = `<span class="pill"><span class="status-dot dot-live"></span>${a.sensorType === 'demo' ? 'Demo Live' : 'Live'}</span>`;
-      } else {
-        statusHtml = `<span class="pill"><span class="status-dot dot-warn"></span>Gegengerade…</span>`;
-      }
-
-      // Individuelle Stoppuhr
-      let timeText = '00:00.00';
-      let offsetBadge = 'Bereit';
-      if (a.runState === 'running') {
-        timeText = formatTime(performance.now() - a.startPerf);
-        offsetBadge = `Start ${formatOffset(a.startOffsetMs)}`;
-      } else if (a.runState === 'queued') {
-        timeText = 'Wartet…';
-        offsetBadge = 'Staffelstart';
-      } else if (a.runState === 'finished' && a.finishMetrics) {
-        timeText = formatTime(a.finishMs);
-        offsetBadge = `Ziel · ${a.finishMetrics.paceMinKm}/km · ${a.finishMetrics.speedMs} m/s`;
-      }
-
-      // Buttons
-      let actionHtml = '';
-      if (a.runState === 'ready') {
-        actionHtml = `
-          <div class="ath-actions">
-            <button class="btn btn-success" onclick="startAthleteRun('${a.id}')">▶ Start</button>
-            <button class="btn btn-outline" onclick="startAthleteRecovery('${a.id}')">⏸ Pause</button>
-          </div>`;
-      } else if (a.runState === 'queued') {
-        actionHtml = `
-          <div class="ath-actions single">
-            <button class="btn btn-warning" onclick="startAthleteRun('${a.id}')">▶ Sofort starten</button>
-          </div>`;
-      } else if (a.runState === 'running') {
-        const nextDist = (a.splits.length > 0 ? a.splits[a.splits.length - 1].distM : 0) + state.settings.splitDist;
-        actionHtml = `
-          <div class="ath-actions">
-            <button class="btn btn-primary" onclick="recordSplit('${a.id}')">⏱ ${nextDist}m</button>
-            <button class="btn btn-danger" onclick="finishAthlete('${a.id}')">🏁 Ziel</button>
-          </div>`;
-      } else {
-        actionHtml = `
-          <div class="ath-actions">
-            <button class="btn btn-outline" onclick="resetAthleteReady('${a.id}')">↺ Neu bereit</button>
-            <button class="btn btn-warning" onclick="startAthleteRecovery('${a.id}')">⏸ Pause</button>
-          </div>`;
-      }
-
-      // Erholungspuls-Anzeige (60s & 120s)
-      let recHtml = '';
-      if (a.recovery) {
-        const elapsed = a.recovery.active ? Math.floor((performance.now() - a.recovery.startPerf) / 1000) : 120;
-        recHtml = `
-          <div class="rec-box tabular">
-            <div class="rec-row">
-              <span>Erholung (Endpuls: ${a.recovery.finishHr ?? '–'})</span>
-              <span id="ath-rec-${a.id}" style="font-size:0.95rem;">${a.recovery.active ? elapsed + ' s' : 'Fertig'}</span>
-            </div>
-            <div class="rec-row" style="font-size:0.75rem;">
-              <span>60s: <strong>${a.recovery.rec60Hr ?? '…'}</strong>${a.recovery.rec60Drop !== null ? ` (${a.recovery.rec60Drop >= 0 ? '-' : '+'}${Math.abs(a.recovery.rec60Drop)})` : ''}</span>
-              <span>120s: <strong>${a.recovery.rec120Hr ?? '…'}</strong>${a.recovery.rec120Drop !== null ? ` (${a.recovery.rec120Drop >= 0 ? '-' : '+'}${Math.abs(a.recovery.rec120Drop)})` : ''}</span>
-            </div>
-          </div>`;
-      }
-
-      // Kompakte Zwischenzeiten-Liste
-      let splitsHtml = '';
-      if (a.splits.length > 0 || a.finishMs !== null) {
-        const rows = a.splits.map((s) => `
-          <tr>
-            <td>${s.distM}m</td>
-            <td>${formatTime(s.elapsedMs)}</td>
-            <td>+${formatTime(s.deltaMs)}</td>
-            <td>${s.paceMinKm}</td>
-            <td>${s.hr ?? '–'}</td>
-          </tr>`).join('');
-        const finRow = a.finishMs !== null && a.finishMetrics ? `
-          <tr class="finish-row">
-            <td>${a.finishMetrics.distM}m 🏁</td>
-            <td>${formatTime(a.finishMs)}</td>
-            <td>${a.finishMetrics.speedMs}m/s</td>
-            <td>${a.finishMetrics.paceMinKm}</td>
-            <td>${a.finishHr ?? '–'}</td>
-          </tr>` : '';
-        splitsHtml = `
-          <div class="splits-mini tabular">
-            <table>
-              <thead><tr><th>Dist</th><th>Zeit</th><th>+Δ / v</th><th>Pace</th><th>HR</th></tr></thead>
-              <tbody>${rows}${finRow}</tbody>
-            </table>
-          </div>`;
-      }
-
-      return `
-        <article id="tile-${a.id}" class="athlete-tile ${z.cls}">
-          <div>
-            <div class="tile-head">
-              <div>
-                <div class="tile-name-row">
-                  <span class="band-tag">#${esc(a.bandNumber)}</span>
-                  <span class="tile-name">${esc(a.name)}</span>
-                </div>
-                <div class="tile-sub">HFmax ${a.hfMax}${a.deviceName ? ` · ${esc(a.deviceName)}` : ''}${a.battery !== null ? ` · 🔋${a.battery}%` : ''}</div>
-              </div>
-              <button class="icon-btn" onclick="openProfileModal('${a.profileId}', '${a.id}')" title="Bearbeiten">✎</button>
-            </div>
-
-            <div style="margin:6px 0;">${statusHtml}</div>
-
-            ${a.sensorType !== 'manual' ? `
-              <div class="hr-row">
-                <div>
-                  <span class="hr-big tabular ${!isLive ? 'hr-stale' : ''}">${showHr ?? '--'}</span>
-                  <span class="hr-unit">bpm</span>
-                  ${!isLive && a.lastHrTs ? `<div id="ath-stale-${a.id}" class="stale-note tabular">Letzter Wert vor ${ageSec} s</div>` : ''}
-                </div>
-                <div style="text-align:right;">
-                  <span class="zone-badge" style="background:${z.badge};">${z.label}</span>
-                  <div class="tabular" style="font-weight:900; font-size:0.85rem; margin-top:2px;">${showHr ? z.pct + '%' : '--%'}</div>
-                </div>
-              </div>
-              <div class="sparkline-box" style="margin-top:6px;">${buildSparkline(a.history, z.stroke)}</div>
-            ` : ''}
-          </div>
-
-          <div class="ath-timer-box">
-            <div class="ath-timer-top">
-              <span>${offsetBadge}</span>
-              <span>Ziel: ${state.settings.totalDist}m</span>
-            </div>
-            <div id="ath-time-${a.id}" class="ath-timer-val tabular">${timeText}</div>
-            ${actionHtml}
-            ${recHtml}
-            ${splitsHtml}
-          </div>
-        </article>`;
-    }
-
-    function buildSparkline(history, stroke) {
-      if (!history || history.length < 2) {
-        return `<div style="height:100%; display:flex; align-items:center; justify-content:center; font-size:0.7rem; color:var(--text-muted);">Warte auf Puls…</div>`;
-      }
-      const vals = history.map((x) => x.hr);
-      const min = Math.min(...vals) - 4;
-      const max = Math.max(...vals) + 4;
-      const range = Math.max(10, max - min);
-      const w = 200, h = 28;
-      const pts = history.map((p, i) => `${((i / (history.length - 1)) * w).toFixed(1)},${(h - ((p.hr - min) / range) * h).toFixed(1)}`).join(' ');
-      return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="width:100%; height:100%;"><polyline fill="none" stroke="${stroke}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${pts}" /></svg>`;
-    }
-
-    // ==========================================================================
-    // RENDERING: HISTORIE-TAB
-    // ==========================================================================
-    function setHistoryDistFilter(val) {
-      state.historyDistFilter = val;
-      document.querySelectorAll('.hist-dist-chip').forEach((c) => c.classList.toggle('active', c.dataset.dist === val));
-      renderHistoryView();
-    }
-
-    function toggleHistoryExpand(id) {
-      if (state.expandedHistoryIds.has(id)) state.expandedHistoryIds.delete(id);
-      else state.expandedHistoryIds.add(id);
-      renderHistoryView();
-    }
-
-    function requestDeleteHistory(id) {
-      openConfirmModal(
-        'Einheit löschen?',
-        'Diese gespeicherte Trainingseinheit wird dauerhaft aus der Historie entfernt.',
-        [
-          { label: 'Abbrechen', cls: 'btn-outline', onClick: closeConfirmModal },
-          { label: 'Löschen', cls: 'btn-danger', onClick: () => {
-            closeConfirmModal();
-            state.history = state.history.filter((h) => h.id !== id);
-            saveHistory();
-            updateBadges();
-            renderHistoryView();
-            showToast('Einheit gelöscht.', 'info');
-          }},
-        ]
-      );
-    }
-
-    function renderHistoryView() {
-      const container = document.getElementById('historyList');
-      const query = (document.getElementById('historySearchInput').value || '').trim().toLowerCase();
-      const stdDists = [100, 200, 400, 800, 1000];
-
-      const filtered = state.history.filter((s) => {
-        if (state.historyDistFilter === 'other') {
-          if (stdDists.includes(s.distanceM)) return false;
-        } else if (state.historyDistFilter !== 'all') {
-          if (String(s.distanceM) !== state.historyDistFilter) return false;
-        }
-        if (query) {
-          const inTitle = (s.title || '').toLowerCase().includes(query);
-          const inAth = (s.athletes || []).some((a) => (a.name || '').toLowerCase().includes(query));
-          if (!inTitle && !inAth) return false;
-        }
-        return true;
-      });
-
-      if (filtered.length === 0) {
-        container.innerHTML = `<div class="empty-state"><strong>Keine Einheiten gefunden.</strong><p style="color:var(--text-muted); font-size:0.86rem; margin-top:6px;">Speichere nach einem Lauf deine Zeiten über „💾 Einheit in Historie speichern“.</p></div>`;
-        return;
-      }
-
-      container.innerHTML = filtered.map((s) => {
-        const expanded = state.expandedHistoryIds.has(s.id);
-        const athRows = (s.athletes || []).map((a) => {
-          const splitText = (a.splits || []).length > 0
-            ? a.splits.map((sp) => `${sp.distM}m: ${formatTime(sp.elapsedMs)} (+${formatTime(sp.deltaMs)}, ${sp.paceMinKm}/km, HR ${sp.hr ?? '–'})`).join(' · ')
-            : '–';
-          return `
-            <tr>
-              <td><strong>${esc(a.name)}</strong> <span style="opacity:0.65;">(#${esc(a.bandNumber)})</span></td>
-              <td>${formatOffset(a.startOffsetMs)}</td>
-              <td><strong>${a.finishMs !== null ? formatTime(a.finishMs) : '–'}</strong></td>
-              <td>${a.paceMinKm ? `${a.paceMinKm}/km` : '–'}</td>
-              <td>${a.speedMs !== null ? `${a.speedMs} m/s` : '–'}</td>
-              <td>${a.finishHr ?? '–'}</td>
-              <td>${a.rec60Hr !== null ? `${a.rec60Hr} (${a.rec60Drop >= 0 ? '-' : '+'}${Math.abs(a.rec60Drop)})` : '–'}</td>
-              <td>${a.rec120Hr !== null ? `${a.rec120Hr} (${a.rec120Drop >= 0 ? '-' : '+'}${Math.abs(a.rec120Drop)})` : '–'}</td>
-              <td style="text-align:left; font-size:0.75rem;">${esc(splitText)}</td>
-            </tr>`;
-        }).join('');
-
-        return `
-          <div class="history-item">
-            <div class="history-head" onclick="toggleHistoryExpand('${s.id}')">
-              <div>
-                <div style="font-weight:900; font-size:1rem;">${esc(s.title)}</div>
-                <div style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;">
-                  ${formatDateTimeDe(s.timestamp)} · <strong>${s.distanceM} m</strong> · ${startModeLabel(s.startMode, s.staggerSec)} · ${s.athletes.length} Athlet(en)
-                </div>
-              </div>
-              <div style="display:flex; gap:8px; align-items:center;" onclick="event.stopPropagation()">
-                <button class="btn btn-sm btn-primary" onclick="exportHistorySessionCsv('${s.id}')">⬇ CSV</button>
-                <button class="btn btn-sm btn-danger" onclick="requestDeleteHistory('${s.id}')">🗑</button>
-                <button class="btn btn-sm btn-outline" onclick="toggleHistoryExpand('${s.id}')">${expanded ? '▲' : '▼'}</button>
-              </div>
-            </div>
-            ${expanded ? `
-              <div class="history-body">
-                <div class="table-wrap">
-                  <table class="log-table tabular">
-                    <thead>
-                      <tr>
-                        <th>Athlet</th><th>Versatz</th><th>Endzeit</th><th>Pace</th><th>m/s</th>
-                        <th>Endpuls</th><th>Erh. 60s</th><th>Erh. 120s</th><th style="text-align:left;">Zwischenzeiten</th>
-                      </tr>
-                    </thead>
-                    <tbody>${athRows}</tbody>
-                  </table>
-                </div>
-              </div>` : ''}
-          </div>`;
-      }).join('');
-    }
-
-    // ==========================================================================
-    // RENDERING: PROFILE-TAB & PROFIL-MODAL
-    // ==========================================================================
-    function renderProfilesView() {
-      const list = document.getElementById('profilesList');
-      if (state.profiles.length === 0) {
-        list.innerHTML = `<div class="empty-state"><strong>Noch keine Profile gespeichert.</strong><p style="color:var(--text-muted); font-size:0.86rem; margin-top:6px;">Verbinde einen BLE-Sensor oder lege manuell ein Profil an.</p></div>`;
-        return;
-      }
-
-      list.innerHTML = state.profiles.map((p) => {
-        const liveAth = state.athletes.find((a) => a.profileId === p.profileId);
-        const isOnline = liveAth && liveAth.status === 'connected';
-        return `
-          <div class="profile-card">
-            <div>
-              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                <span class="band-tag">#${esc(p.bandNumber)}</span>
-                <strong style="font-size:1.05rem;">${esc(p.name)}</strong>
-                <span class="pill">
-                  <span class="status-dot ${isOnline ? 'dot-live' : 'dot-off'}"></span>
-                  ${isOnline ? 'Online' : 'Offline'}
-                </span>
-              </div>
-              <div style="font-size:0.8rem; color:var(--text-muted); margin-top:4px;">
-                HFmax: <strong>${p.hfMax}</strong> · Sensor: <strong>${p.deviceName ? esc(p.deviceName) : 'Kein Sensor'}</strong>
-                ${p.deviceId ? ` (<span class="tabular">${esc(shortDeviceId(p.deviceId))}</span>)` : ''}
-              </div>
-            </div>
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <button class="btn btn-sm btn-outline" onclick="openProfileModal('${p.profileId}', '${liveAth ? liveAth.id : ''}')">✎ Bearbeiten</button>
-              ${p.deviceId ? `<button class="btn btn-sm btn-warning" onclick="unlinkSensorFromProfile('${p.profileId}')">Entkoppeln</button>` : ''}
-              <button class="btn btn-sm btn-danger" onclick="requestDeleteProfile('${p.profileId}')">Löschen</button>
-            </div>
-          </div>`;
-      }).join('');
-    }
-
-    function unlinkSensorFromProfile(profileId) {
-      const p = state.profiles.find((x) => x.profileId === profileId);
-      if (!p) return;
-      p.deviceId = null;
-      p.deviceName = '';
-      saveProfiles();
-      const live = state.athletes.find((a) => a.profileId === profileId);
-      if (live) {
-        live.deviceId = null;
-        live.deviceName = '';
-      }
-      renderProfilesView();
-      renderGrid();
-      showToast(`Sensor von ${p.name} entkoppelt.`, 'info');
-    }
-
-    function requestDeleteProfile(profileId) {
-      const p = state.profiles.find((x) => x.profileId === profileId);
-      if (!p) return;
-      openConfirmModal(
-        `Profil „${p.name}“ löschen?`,
-        'Die gespeicherte Sensor-Zuordnung wird entfernt. Bereits gespeicherte Historie-Einheiten bleiben erhalten.',
-        [
-          { label: 'Abbrechen', cls: 'btn-outline', onClick: closeConfirmModal },
-          { label: 'Löschen', cls: 'btn-danger', onClick: () => {
-            closeConfirmModal();
-            state.profiles = state.profiles.filter((x) => x.profileId !== profileId);
-            saveProfiles();
-            removeActiveAthlete(profileId);
-            renderAll();
-            showToast(`Profil ${p.name} gelöscht.`, 'info');
-          }},
-        ]
-      );
-    }
-
-    function openProfileModal(profileId, activeAthleteId = '') {
-      const p = profileId ? state.profiles.find((x) => x.profileId === profileId) : null;
-      document.getElementById('profileModalTitle').textContent = p ? 'Profil & Zuordnung bearbeiten' : 'Neues Läufer-Profil';
-      document.getElementById('pmProfileId').value = p ? p.profileId : '';
-      document.getElementById('pmActiveAthleteId').value = activeAthleteId || '';
-      document.getElementById('pmName').value = p ? p.name : '';
-      document.getElementById('pmBand').value = p ? p.bandNumber : String(state.profiles.length + 1);
-      document.getElementById('pmHfMax').value = p ? p.hfMax : 195;
-
-      const devInfo = document.getElementById('pmDeviceInfo');
-      devInfo.textContent = p && p.deviceId ? `Gekoppelter Sensor: ${p.deviceName || 'BLE'} (${shortDeviceId(p.deviceId)})` : 'Noch kein BLE-Sensor zugeordnet.';
-
-      // Option: Aktiven neuen Sensor einem bestehenden Profil ohne Sensor zuweisen
-      const assignWrap = document.getElementById('pmAssignExistingWrap');
-      const assignSel = document.getElementById('pmAssignExisting');
-      const freeProfiles = state.profiles.filter((x) => !x.deviceId && (!p || x.profileId !== p.profileId));
-      if (p && p.deviceId && freeProfiles.length > 0) {
-        assignSel.innerHTML = `<option value="">– Aktuelles Profil behalten –</option>` +
-          freeProfiles.map((fp) => `<option value="${fp.profileId}">${esc(fp.name)} (Band #${esc(fp.bandNumber)}, HFmax ${fp.hfMax})</option>`).join('');
-        assignWrap.classList.remove('hidden');
-      } else {
-        assignWrap.classList.add('hidden');
-      }
-
-      document.getElementById('pmRemoveBtn').classList.toggle('hidden', !activeAthleteId);
-      document.getElementById('profileModal').classList.remove('hidden');
-    }
-
-    function onSelectExistingProfileInModal() {
-      const targetId = document.getElementById('pmAssignExisting').value;
-      if (!targetId) return;
-      const fp = state.profiles.find((x) => x.profileId === targetId);
-      if (fp) {
-        document.getElementById('pmName').value = fp.name;
-        document.getElementById('pmBand').value = fp.bandNumber;
-        document.getElementById('pmHfMax').value = fp.hfMax;
-      }
-    }
-
-    function closeProfileModal() {
-      document.getElementById('profileModal').classList.add('hidden');
-    }
-
-    function saveProfileModal(ev) {
-      ev.preventDefault();
-      const profileId = document.getElementById('pmProfileId').value;
-      const activeId = document.getElementById('pmActiveAthleteId').value;
-      const assignTargetId = document.getElementById('pmAssignExistingWrap').classList.contains('hidden')
-        ? ''
-        : document.getElementById('pmAssignExisting').value;
-
-      const name = document.getElementById('pmName').value.trim() || 'Läufer';
-      const bandNumber = document.getElementById('pmBand').value.trim() || '–';
-      const hfMax = Math.max(120, Math.min(230, parseInt(document.getElementById('pmHfMax').value, 10) || 195));
-
-      if (assignTargetId && profileId) {
-        // Sensor auf bestehendes Profil übertragen
-        const oldP = state.profiles.find((x) => x.profileId === profileId);
-        const targetP = state.profiles.find((x) => x.profileId === assignTargetId);
-        if (oldP && targetP) {
-          targetP.deviceId = oldP.deviceId;
-          targetP.deviceName = oldP.deviceName;
-          targetP.name = name;
-          targetP.bandNumber = bandNumber;
-          targetP.hfMax = hfMax;
-          state.profiles = state.profiles.filter((x) => x.profileId !== oldP.profileId);
-          const live = state.athletes.find((a) => a.id === activeId);
-          if (live) {
-            live.id = targetP.profileId;
-            live.profileId = targetP.profileId;
-            live.name = targetP.name;
-            live.bandNumber = targetP.bandNumber;
-            live.hfMax = targetP.hfMax;
-          }
-          saveProfiles();
-        }
-      } else {
-        const saved = upsertProfile({ profileId: profileId || null, name, bandNumber, hfMax });
-        const live = state.athletes.find((a) => a.profileId === saved.profileId || a.id === activeId);
-        if (live) {
-          live.name = saved.name;
-          live.bandNumber = saved.bandNumber;
-          live.hfMax = saved.hfMax;
-        }
-      }
-
-      closeProfileModal();
-      renderAll();
-      showToast(`Profil „${name}“ gespeichert.`, 'success');
-    }
-
-    function removeActiveAthleteFromModal() {
-      const activeId = document.getElementById('pmActiveAthleteId').value;
-      if (activeId) removeActiveAthlete(activeId);
-      closeProfileModal();
-      renderAll();
-      showToast('Athlet aus der Live-Ansicht entfernt (Profil bleibt gespeichert).', 'info');
-    }
-
-    function removeActiveAthlete(id) {
-      const idx = state.athletes.findIndex((a) => a.id === id || a.profileId === id);
-      if (idx === -1) return;
-      const a = state.athletes[idx];
-      stopReconnect(a);
-      try { if (a.device?.gatt?.connected) a.device.gatt.disconnect(); } catch (_) {}
-      state.athletes.splice(idx, 1);
-      state.staggerQueue = state.staggerQueue.filter((q) => q.athleteId !== a.id);
-      updateStaggerBanner();
     }
 
     // ==========================================================================
