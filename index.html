@@ -532,11 +532,56 @@
 
     <!-- TAB 2: HISTORIE -->
     <section id="viewHistory" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
-      <div class="card">
-        <h2 style="font-size:1.16rem; font-weight:900;">Trainingshistorie</h2>
-        <p style="font-size:0.84rem; color:var(--text-muted); margin-top:4px;">
-          Gespeicherte Stoppuhr-Einheiten und direkt importierte CL831-Speichereinheiten inklusive SVG-Herzfrequenzkurve.
+      <!-- NEU: Google Sheets Export (pro Sensor) -->
+      <div class="card" style="border-color:var(--success);">
+        <h2 style="font-size:1.14rem; font-weight:900;">📊 Google Sheets Export (pro Sensor)</h2>
+        <p style="font-size:0.82rem; color:var(--text-muted); margin-top:4px;">
+          Exportiert exakt die 11 Spalten deiner Tabelle <strong>TrackPulseCoach</strong> (<code>Datum</code> bis <code>Notizen</code>) mit reinen Zahlenwerten für <code>=AVERAGE</code>, <code>=MAX</code> und <code>=MIN</code>.
         </p>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px; margin-top:12px;">
+          <div>
+            <label for="csvSensorSelect" style="display:block; font-size:0.74rem; font-weight:900; color:var(--text-muted); margin-bottom:4px;">SENSOR / TABELLENBLATT</label>
+            <select id="csvSensorSelect" class="form-control" onchange="updateCsvPreview()"></select>
+          </div>
+          <div>
+            <label for="csvDelimiterSelect" style="display:block; font-size:0.74rem; font-weight:900; color:var(--text-muted); margin-bottom:4px;">CSV-TRENNZEICHEN (DOWNLOAD)</label>
+            <select id="csvDelimiterSelect" class="form-control" onchange="updateCsvPreview()">
+              <option value="," selected>Komma "," (Google Sheets Standard)</option>
+              <option value=";">Semikolon ";" (Excel DE)</option>
+            </select>
+          </div>
+        </div>
+
+        <label for="csvNoHeader" style="display:inline-flex; align-items:center; gap:8px; margin-top:10px; font-size:0.82rem; font-weight:800; cursor:pointer;">
+          <input id="csvNoHeader" type="checkbox" checked onchange="updateCsvPreview()" />
+          <span>Ohne Kopfzeile exportieren (direkt ab Zeile 12 in Google Sheets einfügen)</span>
+        </label>
+
+        <div id="csvPreviewInfo" class="gatt-status-box" style="margin-top:10px; font-size:0.78rem;">
+          Bereit für Export…
+        </div>
+
+        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:10px;">
+          <button type="button" class="btn btn-success" style="flex:1 1 220px;" onclick="copySensorTsvForSheets()">📋 Für Google Sheets kopieren (Tab-getrennt)</button>
+          <button type="button" class="btn btn-primary" style="flex:1 1 200px;" onclick="downloadSensorCsv()">📥 Sensor-CSV herunterladen</button>
+          <button type="button" class="btn btn-outline" style="flex:1 1 220px;" onclick="downloadAllSensorsCsv()">📦 Alle Sensoren einzeln als CSV laden</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+          <div>
+            <h2 style="font-size:1.16rem; font-weight:900;">Trainingshistorie</h2>
+            <p style="font-size:0.84rem; color:var(--text-muted); margin-top:4px;">
+              Gespeicherte Stoppuhr-Einheiten und direkt importierte CL831-Speichereinheiten inklusive SVG-Herzfrequenzkurve.
+            </p>
+          </div>
+          <div style="min-width:210px;">
+            <label for="historyFilterSelect" style="display:block; font-size:0.72rem; font-weight:900; color:var(--text-muted); margin-bottom:4px;">NACH SENSOR FILTERN</label>
+            <select id="historyFilterSelect" class="form-control" onchange="setHistorySensorFilter(this.value)"></select>
+          </div>
+        </div>
       </div>
       <div id="historyList" style="display:flex; flex-direction:column; gap:10px;"></div>
     </section>
@@ -562,6 +607,7 @@
         <div style="display:flex; flex-wrap:wrap; gap:8px;">
           <button type="button" class="btn btn-primary" onclick="exportBackupJson()">⬇ Backup exportieren</button>
           <button type="button" class="btn btn-outline" onclick="document.getElementById('backupFileInput').click()">⬆ Backup importieren</button>
+          <button type="button" class="btn btn-warning" onclick="requestClearHistoryOnly()">🧹 Historie leeren</button>
           <button type="button" class="btn btn-danger" onclick="requestResetAllData()">🗑 Alle Daten zurücksetzen</button>
           <input id="backupFileInput" type="file" accept=".json,application/json" class="hidden" onchange="handleBackupImport(event)" />
         </div>
@@ -727,6 +773,69 @@
       return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
     }
 
+    function formatDurationSec(ms) {
+      const totalSec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+      const hrs = Math.floor(totalSec / 3600);
+      const mins = Math.floor((totalSec % 3600) / 60);
+      const secs = totalSec % 60;
+      if (hrs > 0) {
+        return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      }
+      return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+
+    function formatDateDe(iso) {
+      const d = new Date(iso || Date.now());
+      if (isNaN(d.getTime())) return '';
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const yyyy = d.getFullYear();
+      return `${dd}.${mm}.${yyyy}`;
+    }
+
+    function formatTimeHmDe(iso) {
+      const d = new Date(iso || Date.now());
+      if (isNaN(d.getTime())) return '';
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      return `${hh}:${mm}`;
+    }
+
+    function csvEscape(val, delim = ',') {
+      const s = val == null ? '' : String(val);
+      if (s.includes('"') || s.includes('\n') || s.includes('\r') || s.includes(delim)) {
+        return '"' + s.replace(/"/g, '""') + '"';
+      }
+      return s;
+    }
+
+    function copyTextToClipboard(text, successMsg) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, ta.value.length);
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (ok) {
+          showToast(successMsg || 'In Zwischenablage kopiert!', 'success');
+          return;
+        }
+      } catch (_) {}
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text)
+          .then(() => showToast(successMsg || 'In Zwischenablage kopiert!', 'success'))
+          .catch(() => showToast('Kopieren fehlgeschlagen.', 'danger'));
+      } else {
+        showToast('Kopieren fehlgeschlagen.', 'danger');
+      }
+    }
+
     function formatPace(ms, meters) {
       if (!ms || !meters || meters <= 0) return '–';
       const secPerKm = (ms / 1000) / (meters / 1000);
@@ -763,6 +872,7 @@
        2. KONSTANTEN & STATE
        ========================================================================== */
     const MAX_ATHLETES = 10;
+    const KNOWN_SENSORS = ['sPulse06261847', 'sPulse06260291', 'sPulse06261825'];
     const LS_PROFILES = 'trackpulse_profiles_v1';
     const LS_HISTORY = 'trackpulse_history_v1';
     const LS_SETTINGS = 'trackpulse_settings_v1';
@@ -784,6 +894,7 @@
       athletes: [],
       profiles: [],
       history: [],
+      historyFilterSensor: '__ALL__',
       expandedHistoryIds: new Set(),
       settings: {
         theme: 'dark',
@@ -1105,13 +1216,13 @@
       state.demoActive = true;
       document.getElementById('demoBtn').textContent = '⏹ Demo beenden';
       const specs = [
-        { id: 'demo_1', name: 'Lukas (Demo)', maxHr: 196, restHr: 54, base: 134 },
-        { id: 'demo_2', name: 'Mia (Demo)', maxHr: 192, restHr: 58, base: 148 },
-        { id: 'demo_3', name: 'Jonas (Demo)', maxHr: 200, restHr: 52, base: 162 },
+        { id: 'demo_1', name: 'Lukas (Demo)', maxHr: 196, restHr: 54, base: 134, sensor: 'sPulse06261847' },
+        { id: 'demo_2', name: 'Mia (Demo)', maxHr: 192, restHr: 58, base: 148, sensor: 'sPulse06260291' },
+        { id: 'demo_3', name: 'Jonas (Demo)', maxHr: 200, restHr: 52, base: 162, sensor: 'sPulse06261825' },
       ];
       specs.forEach((s) => {
         if (state.athletes.length < MAX_ATHLETES) {
-          const ath = createAthleteEntry({ ...s, deviceId: s.id, deviceName: 'Sportstech sPulse (Demo)' }, null, true);
+          const ath = createAthleteEntry({ ...s, deviceId: s.id, deviceName: s.sensor }, null, true);
           ath.hr = s.base;
           ath.battery = 92;
           ath._baseHr = s.base;
@@ -1303,223 +1414,254 @@
 
     function saveCurrentSessionToHistory() {
       const now = performance.now();
-      const durationMs = state.master.running ? (now - state.master.startPerf) : state.master.accumulatedMs;
+      const masterMs = state.master.running ? (now - state.master.startPerf) : state.master.accumulatedMs;
       const titleInput = document.getElementById('sessionTitleInput');
       const title = (titleInput && titleInput.value.trim()) || `${state.settings.totalDist}m Bahntraining`;
+      const nowIso = new Date().toISOString();
 
-      const athletesData = state.athletes.map((a) => {
-        const ms = a.running ? (now - a.startPerf) : a.elapsedMs;
-        const hrs = a.hrHistory.length ? a.hrHistory : (a.hr ? [a.hr] : []);
+      if (state.athletes.length === 0) {
+        state.history.unshift({
+          id: 'sw_' + Date.now(),
+          source: 'stopwatch',
+          sensorName: 'Stoppuhr',
+          deviceName: 'Stoppuhr',
+          dateIso: nowIso,
+          title,
+          totalDist: state.settings.totalDist,
+          durationMs: masterMs,
+          avgHr: null,
+          maxHr: null,
+          minHr: null,
+          hrSamples: [],
+          notes: '',
+          athletes: [],
+        });
+        saveHistory();
+        if (titleInput) titleInput.value = '';
+        showToast(`Einheit "${title}" in Historie gespeichert!`, 'success');
+        return;
+      }
+
+      let savedCount = 0;
+      state.athletes.forEach((a, idx) => {
+        const ms = a.running ? (now - a.startPerf) : (a.elapsedMs || masterMs);
+        const hrs = a.hrHistory.length ? [...a.hrHistory] : (a.hr ? [a.hr] : []);
         const avgHr = hrs.length ? Math.round(hrs.reduce((s, v) => s + v, 0) / hrs.length) : null;
         const maxHr = hrs.length ? Math.max(...hrs) : null;
         const minHr = hrs.length ? Math.min(...hrs) : null;
-        return { name: a.name, elapsedMs: ms, splits: a.splits, avgHr, maxHr, minHr, hrSamples: hrs };
+        const sensorName = a.deviceName || a.name || 'Unbekannter Sensor';
+
+        const entry = {
+          id: `sw_${Date.now()}_${idx}`,
+          source: 'stopwatch',
+          sensorName,
+          deviceId: a.deviceId || '',
+          deviceName: sensorName,
+          dateIso: nowIso,
+          title: `${title} (${a.name})`,
+          totalDist: state.settings.totalDist,
+          durationMs: ms,
+          avgHr,
+          maxHr,
+          minHr,
+          hrSamples: hrs,
+          notes: '',
+          athletes: [{ name: a.name, elapsedMs: ms, splits: a.splits, avgHr, maxHr, minHr, hrSamples: hrs }],
+        };
+        state.history.unshift(entry);
+        savedCount++;
       });
 
-      const allHrs = athletesData.flatMap((a) => a.hrSamples || []);
-      const entry = {
-        id: 'sw_' + Date.now(),
-        source: 'stopwatch',
-        dateIso: new Date().toISOString(),
-        title,
-        totalDist: state.settings.totalDist,
-        durationMs,
-        avgHr: allHrs.length ? Math.round(allHrs.reduce((s, v) => s + v, 0) / allHrs.length) : null,
-        maxHr: allHrs.length ? Math.max(...allHrs) : null,
-        minHr: allHrs.length ? Math.min(...allHrs) : null,
-        hrSamples: athletesData.length === 1 ? athletesData[0].hrSamples : allHrs,
-        athletes: athletesData,
-      };
-
-      state.history.unshift(entry);
       saveHistory();
       if (titleInput) titleInput.value = '';
-      showToast(`Einheit "${title}" in Historie gespeichert!`, 'success');
+      showToast(`${savedCount} Sensor-Einheit(en) für "${title}" gespeichert!`, 'success');
+    }
+    function getHistorySensorName(item) {
+      return (item && (item.sensorName || item.deviceName)) ? String(item.sensorName || item.deviceName).trim() : 'Unbekannt';
     }
 
-    function tickLoop() {
-      const now = performance.now();
-      if (state.master.running) {
-        document.getElementById('masterStopwatch').textContent = formatTime(now - state.master.startPerf);
-      }
-      if (state.staggerQueue.length > 0) {
-        const next = state.staggerQueue[0];
-        const remMs = next.triggerPerf - now;
-        if (remMs <= 0) {
-          const ath = state.athletes.find((a) => a.id === next.athleteId);
-          if (ath && !ath.running && !ath.finished) startAthleteRun(ath, now);
-          state.staggerQueue.shift();
-          if (state.staggerQueue.length === 0) {
-            document.getElementById('staggerBanner').classList.add('hidden');
-          }
-          renderAthletesGrid();
-        } else {
-          document.getElementById('staggerNextName').textContent = next.name;
-          document.getElementById('staggerCountdownVal').textContent = `${(remMs / 1000).toFixed(1)} s`;
-        }
-      }
-      state.athletes.forEach((a) => {
-        if (a.running) {
-          const el = document.getElementById(`athTime_${a.id}`);
-          if (el) el.textContent = formatTime(now - a.startPerf);
-        }
+    function getAllKnownSensorsWithCounts() {
+      const counts = new Map();
+      KNOWN_SENSORS.forEach((s) => counts.set(s, 0));
+      state.history.forEach((h) => {
+        const s = getHistorySensorName(h);
+        counts.set(s, (counts.get(s) || 0) + 1);
       });
-      requestAnimationFrame(tickLoop);
+      return Array.from(counts.entries());
     }
 
-    /* ==========================================================================
-       8. UI RENDERING (LIVE, HISTORIE, PROFILE)
-       ========================================================================== */
-    function updateAthleteCardLive(a) {
-      const tile = document.getElementById(`tile_${a.id}`);
-      if (!tile) return;
-      const z = getZoneInfo(a.hr, a.maxHr);
-      tile.className = `athlete-tile ${z.cls}`;
-      const hrEl = document.getElementById(`hrVal_${a.id}`);
-      const zEl = document.getElementById(`zoneVal_${a.id}`);
-      const barEl = document.getElementById(`hrBar_${a.id}`);
-      const dotEl = document.getElementById(`dot_${a.id}`);
-      if (hrEl) hrEl.textContent = a.hr || '--';
-      if (zEl) zEl.textContent = z.label;
-      if (barEl) barEl.style.width = `${z.pct}%`;
-      if (dotEl) dotEl.className = `status-dot ${a.connected ? 'dot-live' : 'dot-off'}`;
+    function updateHistorySensorControls() {
+      const csvSel = document.getElementById('csvSensorSelect');
+      const filterSel = document.getElementById('historyFilterSelect');
+      const sensors = getAllKnownSensorsWithCounts();
+
+      if (csvSel) {
+        const prev = csvSel.value;
+        const opts = sensors.map(([name, cnt]) => `<option value="${escapeHtml(name)}">${escapeHtml(name)} (${cnt} Einheiten)</option>`);
+        opts.push(`<option value="__ALL__">Alle Sensoren (kombiniert, mit Sensor-Spalte · ${state.history.length})</option>`);
+        csvSel.innerHTML = opts.join('');
+        if (prev && Array.from(csvSel.options).some((o) => o.value === prev)) {
+          csvSel.value = prev;
+        }
+      }
+
+      if (filterSel) {
+        const opts = [`<option value="__ALL__">Alle Sensoren (${state.history.length})</option>`];
+        sensors.forEach(([name, cnt]) => {
+          opts.push(`<option value="${escapeHtml(name)}">${escapeHtml(name)} (${cnt})</option>`);
+        });
+        filterSel.innerHTML = opts.join('');
+        filterSel.value = state.historyFilterSensor;
+      }
+
+      updateCsvPreview();
     }
 
-    function renderAthletesGrid() {
-      const empty = document.getElementById('emptyState');
-      const grid = document.getElementById('athleteGrid');
-      if (state.athletes.length === 0) {
-        empty.classList.remove('hidden');
-        grid.classList.add('hidden');
-        grid.innerHTML = '';
+    function setHistorySensorFilter(val) {
+      state.historyFilterSensor = val || '__ALL__';
+      renderHistoryView();
+    }
+
+    function buildSensorExportData(sensorKey) {
+      const isAll = sensorKey === '__ALL__';
+      const filtered = isAll
+        ? [...state.history]
+        : state.history.filter((h) => getHistorySensorName(h) === sensorKey);
+
+      const headers = isAll
+        ? ['Sensor', 'Datum', 'Uhrzeit', 'Quelle', 'Einheit / Titel', 'Dauer', 'Distanz (m)', 'Ø Puls (BPM)', 'Max Puls (BPM)', 'Min Puls (BPM)', 'Messpunkte', 'Notizen']
+        : ['Datum', 'Uhrzeit', 'Quelle', 'Einheit / Titel', 'Dauer', 'Distanz (m)', 'Ø Puls (BPM)', 'Max Puls (BPM)', 'Min Puls (BPM)', 'Messpunkte', 'Notizen'];
+
+      const rows = filtered.map((item) => {
+        const quelle = item.source === 'cl831' ? 'CL831 Speicher (0x22)' : 'Live-Stoppuhr';
+        const distVal = (item.totalDist != null && item.totalDist !== '') ? Math.round(Number(item.totalDist)) : '';
+        const avgVal = (item.avgHr != null && item.avgHr !== '') ? Math.round(Number(item.avgHr)) : '';
+        const maxVal = (item.maxHr != null && item.maxHr !== '') ? Math.round(Number(item.maxHr)) : '';
+        const minVal = (item.minHr != null && item.minHr !== '') ? Math.round(Number(item.minHr)) : '';
+        const countVal = Array.isArray(item.hrSamples) ? item.hrSamples.length : 0;
+        const baseRow = [
+          formatDateDe(item.dateIso),
+          formatTimeHmDe(item.dateIso),
+          quelle,
+          item.title || '',
+          formatDurationSec(item.durationMs),
+          distVal,
+          avgVal,
+          maxVal,
+          minVal,
+          countVal > 0 ? countVal : '',
+          item.notes || '',
+        ];
+        return isAll ? [getHistorySensorName(item), ...baseRow] : baseRow;
+      });
+
+      return { headers, rows };
+    }
+
+    function updateCsvPreview() {
+      const infoEl = document.getElementById('csvPreviewInfo');
+      const sel = document.getElementById('csvSensorSelect');
+      const noHeader = document.getElementById('csvNoHeader')?.checked;
+      if (!infoEl || !sel) return;
+      const sensorKey = sel.value || '__ALL__';
+      const { headers, rows } = buildSensorExportData(sensorKey);
+      const label = sensorKey === '__ALL__' ? 'Alle Sensoren' : sensorKey;
+      infoEl.innerHTML = `<strong>${escapeHtml(label)}:</strong> ${rows.length} Datenzeile(n) bereit · ${headers.length} Spalten (${noHeader ? 'ohne Kopfzeile → direkt ab Zelle A12 einfügen' : 'mit Kopfzeile'}).`;
+    }
+
+    function copySensorTsvForSheets() {
+      const sel = document.getElementById('csvSensorSelect');
+      const noHeader = document.getElementById('csvNoHeader')?.checked;
+      const sensorKey = sel ? sel.value : '__ALL__';
+      const { headers, rows } = buildSensorExportData(sensorKey);
+      if (rows.length === 0) {
+        showToast(`Keine Einheiten für ${sensorKey === '__ALL__' ? 'den Export' : sensorKey} vorhanden.`, 'warning');
         return;
       }
-
-      empty.classList.add('hidden');
-      grid.classList.remove('hidden');
-
-      grid.innerHTML = state.athletes.map((a) => {
-        const z = getZoneInfo(a.hr, a.maxHr);
-        const nowMs = a.running ? (performance.now() - a.startPerf) : a.elapsedMs;
-        const profOpts = state.profiles.map((p) => {
-          const sel = p.id === a.profileId ? 'selected' : '';
-          return `<option value="${escapeHtml(p.id)}" ${sel}>${escapeHtml(p.name)} (Max ${p.maxHr})</option>`;
-        }).join('');
-
-        const splitsRows = a.splits.map((s) => `
-          <tr>
-            <td>${s.isFinish ? '🏁 ' : ''}${s.dist} m</td>
-            <td class="tabular">${formatTime(s.lapMs)}</td>
-            <td class="tabular">${formatPace(s.lapMs, state.settings.splitDist)}</td>
-            <td class="tabular">${s.hr ? s.hr + ' bpm' : '–'}</td>
-          </tr>
-        `).join('');
-
-        return `
-          <article id="tile_${a.id}" class="athlete-tile ${z.cls}">
-            <div class="tile-head">
-              <div>
-                <div style="display:flex; align-items:center; gap:6px;">
-                  <span id="dot_${a.id}" class="status-dot ${a.connected ? 'dot-live' : 'dot-off'}"></span>
-                  <span class="tile-name">${escapeHtml(a.name)}</span>
-                </div>
-                <div class="tile-sub">
-                  ${escapeHtml(a.deviceName)} · Max-HF ${a.maxHr}${a.battery !== null ? ` · 🔋 ${a.battery}%` : ''}
-                </div>
-              </div>
-              <button type="button" class="btn btn-sm btn-danger" onclick="disconnectAthlete('${a.id}')" title="Trennen">✕</button>
-            </div>
-
-            <div class="hr-row">
-              <div>
-                <span id="hrVal_${a.id}" class="hr-big tabular">${a.hr || '--'}</span>
-                <span class="hr-unit">bpm</span>
-              </div>
-              <span id="zoneVal_${a.id}" class="zone-badge tabular">${z.label}</span>
-            </div>
-
-            <div class="hr-bar-track">
-              <div id="hrBar_${a.id}" class="hr-bar-fill" style="width:${z.pct}%"></div>
-            </div>
-
-            ${state.profiles.length > 0 ? `
-              <select class="form-control" style="min-height:38px; font-size:0.8rem;" onchange="assignProfileToAthlete('${a.id}', this.value)">
-                <option value="">Profil zuordnen…</option>
-                ${profOpts}
-              </select>
-            ` : ''}
-
-            <div class="ath-timer-box">
-              <div style="display:flex; justify-content:space-between; font-size:0.74rem; color:var(--text-muted); font-weight:800;">
-                <span>Laufzeit (${state.settings.totalDist} m)</span>
-                <span>${a.finished ? '🏁 Im Ziel' : (a.running ? 'Läuft' : 'Bereit')}</span>
-              </div>
-              <div id="athTime_${a.id}" class="ath-timer-val tabular">${formatTime(nowMs)}</div>
-              <div class="ath-actions">
-                ${!a.running && !a.finished
-                  ? `<button type="button" class="btn btn-sm btn-success" style="grid-column:span 2;" onclick="startSingleAthlete('${a.id}')">▶ Start</button>`
-                  : `<button type="button" class="btn btn-sm btn-primary" ${!a.running ? 'disabled' : ''} onclick="recordSplit('${a.id}', false)">⏱ Split</button>
-                     <button type="button" class="btn btn-sm btn-success" ${!a.running ? 'disabled' : ''} onclick="recordSplit('${a.id}', true)">🏁 Ziel</button>`
-                }
-              </div>
-              ${a.splits.length > 0 ? `
-                <div class="splits-mini">
-                  <table>
-                    <thead><tr><th>Dist</th><th>Runde</th><th>Pace</th><th>HF</th></tr></thead>
-                    <tbody>${splitsRows}</tbody>
-                  </table>
-                </div>
-              ` : ''}
-            </div>
-          </article>
-        `;
-      }).join('');
+      const lines = [];
+      if (!noHeader) lines.push(headers.join('\t'));
+      rows.forEach((r) => {
+        lines.push(r.map((cell) => String(cell == null ? '' : cell).replace(/[\t\r\n]+/g, ' ')).join('\t'));
+      });
+      copyTextToClipboard(
+        lines.join('\n'),
+        `📋 ${rows.length} Zeile(n) für ${sensorKey === '__ALL__' ? 'Google Sheets' : sensorKey} kopiert! Jetzt in Zelle A12 einfügen.`
+      );
     }
 
-    function renderSparklineSvg(samples) {
-      if (!Array.isArray(samples) || samples.length < 2) {
-        return `<div style="font-size:0.78rem; color:var(--text-muted);">Keine Verlaufsdaten für Sparkline vorhanden.</div>`;
+    function triggerCsvFileDownload(sensorKey, delim, noHeader) {
+      const { headers, rows } = buildSensorExportData(sensorKey);
+      if (rows.length === 0) return false;
+      const lines = [];
+      if (!noHeader) lines.push(headers.map((h) => csvEscape(h, delim)).join(delim));
+      rows.forEach((r) => {
+        lines.push(r.map((c) => csvEscape(c, delim)).join(delim));
+      });
+      const bom = '\uFEFF';
+      const blob = new Blob([bom + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const safeSensor = (sensorKey === '__ALL__' ? 'Alle_Sensoren' : sensorKey).replace(/[^a-zA-Z0-9_-]/g, '_');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `TrackPulseCoach_${safeSensor}_${dateStr}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      return true;
+    }
+
+    function downloadSensorCsv() {
+      const sensorKey = document.getElementById('csvSensorSelect')?.value || '__ALL__';
+      const delim = document.getElementById('csvDelimiterSelect')?.value || ',';
+      const noHeader = !!document.getElementById('csvNoHeader')?.checked;
+      const ok = triggerCsvFileDownload(sensorKey, delim, noHeader);
+      if (ok) showToast(`CSV für ${sensorKey === '__ALL__' ? 'alle Sensoren' : sensorKey} heruntergeladen.`, 'success');
+      else showToast('Keine Einheiten für diesen Sensor vorhanden.', 'warning');
+    }
+
+    function downloadAllSensorsCsv() {
+      const delim = document.getElementById('csvDelimiterSelect')?.value || ',';
+      const noHeader = !!document.getElementById('csvNoHeader')?.checked;
+      const sensorsWithData = getAllKnownSensorsWithCounts().filter(([, cnt]) => cnt > 0);
+      if (sensorsWithData.length === 0) {
+        showToast('Noch keine Einheiten zum Exportieren vorhanden.', 'warning');
+        return;
       }
-      const width = 320;
-      const height = 74;
-      const padX = 6;
-      const padY = 8;
-      const minVal = Math.min(...samples);
-      const maxVal = Math.max(...samples);
-      const span = Math.max(10, maxVal - minVal);
-      const step = Math.max(1, Math.floor(samples.length / 160));
-      const pts = [];
-      for (let i = 0; i < samples.length; i += step) {
-        const x = padX + (i / (samples.length - 1)) * (width - padX * 2);
-        const y = height - padY - ((samples[i] - minVal) / span) * (height - padY * 2);
-        pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
-      }
-      const lastIdx = samples.length - 1;
-      const lastX = (padX + (width - padX * 2)).toFixed(1);
-      const lastY = (height - padY - ((samples[lastIdx] - minVal) / span) * (height - padY * 2)).toFixed(1);
-      if (!pts[pts.length - 1].startsWith(lastX + ',')) {
-        pts.push(`${lastX},${lastY}`);
-      }
-      const areaPts = `${padX},${height - padY} ${pts.join(' ')} ${lastX},${height - padY}`;
-      return `
-        <svg viewBox="0 0 ${width} ${height}" style="width:100%; height:78px; display:block;" role="img" aria-label="Herzfrequenz-Verlauf">
-          <polygon points="${areaPts}" fill="rgba(239, 68, 68, 0.16)"></polygon>
-          <polyline points="${pts.join(' ')}" fill="none" stroke="#ef4444" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></polyline>
-        </svg>
-      `;
+      sensorsWithData.forEach(([sensorName], idx) => {
+        setTimeout(() => {
+          triggerCsvFileDownload(sensorName, delim, noHeader);
+        }, idx * 350);
+      });
+      showToast(`Starte Download von ${sensorsWithData.length} Sensor-CSV-Datei(en)…`, 'success');
+    }
+
+    function updateHistoryNote(id, value) {
+      const item = state.history.find((h) => h.id === id);
+      if (!item) return;
+      item.notes = String(value || '');
+      saveHistory();
     }
 
     function renderHistoryView() {
+      updateHistorySensorControls();
       const list = document.getElementById('historyList');
-      if (state.history.length === 0) {
-        list.innerHTML = `<div class="empty-state"><strong>Noch keine gespeicherten Einheiten.</strong><p style="color:var(--text-muted); margin-top:6px; font-size:0.85rem;">Speichere eine Stoppuhr-Einheit oder importiere Logs direkt vom CL831-Sensor.</p></div>`;
+      const items = state.historyFilterSensor === '__ALL__'
+        ? state.history
+        : state.history.filter((h) => getHistorySensorName(h) === state.historyFilterSensor);
+
+      if (items.length === 0) {
+        list.innerHTML = `<div class="empty-state"><strong>Keine Einheiten für diese Auswahl.</strong><p style="color:var(--text-muted); margin-top:6px; font-size:0.85rem;">Speichere eine Stoppuhr-Einheit oder importiere Logs direkt vom CL831-Sensor.</p></div>`;
         return;
       }
 
-      list.innerHTML = state.history.map((item) => {
+      list.innerHTML = items.map((item) => {
         const expanded = state.expandedHistoryIds.has(item.id);
-        const dt = new Date(item.dateIso || Date.now()).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+        const dt = `${formatDateDe(item.dateIso)}, ${formatTimeHmDe(item.dateIso)}`;
         const isCl831 = item.source === 'cl831';
+        const sensorName = getHistorySensorName(item);
+        const sensorBadge = `<span class="pill" style="background:rgba(16, 185, 129, 0.2); border:1px solid var(--success);">📡 ${escapeHtml(sensorName)}</span>`;
         const badge = isCl831
           ? `<span class="pill" style="background:rgba(245, 158, 11, 0.2); border:1px solid var(--warning);">⌚ CL831 Speicher</span>`
           : `<span class="pill" style="background:rgba(37, 99, 235, 0.2); border:1px solid var(--primary);">⏱ Stoppuhr</span>`;
@@ -1537,25 +1679,30 @@
           <div class="history-item">
             <div class="history-head" onclick="toggleHistoryExpand('${item.id}')">
               <div>
-                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  ${sensorBadge}
                   ${badge}
                   <strong style="font-size:1rem;">${escapeHtml(item.title)}</strong>
                 </div>
                 <div style="font-size:0.78rem; color:var(--text-muted); margin-top:4px;" class="tabular">
-                  ${dt} · Dauer: ${formatTime(item.durationMs)} · Ø ${item.avgHr ?? '–'} bpm · Max ${item.maxHr ?? '–'} · Min ${item.minHr ?? '–'}
+                  ${dt} · Dauer: ${formatDurationSec(item.durationMs)}${item.totalDist ? ` · ${item.totalDist} m` : ''} · Ø ${item.avgHr ?? '–'} bpm · Max ${item.maxHr ?? '–'} · Min ${item.minHr ?? '–'}
                 </div>
               </div>
               <button type="button" class="btn btn-sm btn-danger" onclick="event.stopPropagation(); deleteHistoryItem('${item.id}')">🗑 Löschen</button>
             </div>
             ${expanded ? `
               <div class="history-body">
+                <div style="margin-bottom:10px;">
+                  <label style="display:block; font-size:0.74rem; font-weight:900; color:var(--text-muted); margin-bottom:4px;">NOTIZ (WIRD IN SPALTE K EXPORTIERT)</label>
+                  <input type="text" class="form-control" value="${escapeHtml(item.notes || '')}" placeholder="Notiz zur Einheit…" onchange="updateHistoryNote('${item.id}', this.value)" />
+                </div>
                 ${Array.isArray(item.hrSamples) && item.hrSamples.length > 1 ? `
                   <div class="sparkline-box">
                     <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
                       <span class="pill tabular">Ø ${item.avgHr ?? '–'} bpm</span>
                       <span class="pill tabular">Max ${item.maxHr ?? '–'} bpm</span>
                       <span class="pill tabular">Min ${item.minHr ?? '–'} bpm</span>
-                      <span class="pill tabular">${item.hrSamples.length} Werte</span>
+                      <span class="pill tabular">${item.hrSamples.length} Messpunkte</span>
                     </div>
                     ${renderSparklineSvg(item.hrSamples)}
                   </div>
@@ -1676,25 +1823,25 @@
       const file = ev.target.files && ev.target.files[0];
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = () => {
-        try {
-          const data = JSON.parse(String(reader.result));
-          if (Array.isArray(data.profiles)) { state.profiles = data.profiles; saveProfiles(); }
-          if (Array.isArray(data.history)) { state.history = data.history; saveHistory(); }
-          if (data.settings && typeof data.settings === 'object') {
-            state.settings = { ...state.settings, ...data.settings };
-            saveSettings();
-            applyTheme();
-          }
-          renderProfilesView();
-          renderHistoryView();
-          showToast('JSON-Backup erfolgreich importiert!', 'success');
-        } catch (_) {
-          showToast('Ungültige JSON-Backup-Datei.', 'danger');
-        }
-      };
-      reader.readAsText(file);
-      ev.target.value = '';
+    function requestClearHistoryOnly() {
+      openConfirmModal(
+        'Historie komplett leeren?',
+        'Alle gespeicherten Einheiten werden entfernt. Deine Athleten-Profile bleiben erhalten.',
+        [
+          { label: 'Abbrechen', cls: 'btn-outline', onClick: closeConfirmModal },
+          {
+            label: 'Historie leeren',
+            cls: 'btn-danger',
+            onClick: () => {
+              closeConfirmModal();
+              state.history = [];
+              saveHistory();
+              renderHistoryView();
+              showToast('Historie geleert.', 'warning');
+            },
+          },
+        ]
+      );
     }
 
     function requestResetAllData() {
@@ -2338,6 +2485,7 @@
       const entry = {
         id: `cl831_${unixTs}_${Date.now()}`,
         source: 'cl831',
+        sensorName: deviceName,
         cl831Timestamp: unixTs,
         deviceId,
         deviceName,
@@ -2348,6 +2496,7 @@
         minHr,
         durationMs,
         hrSamples: samples,
+        notes: '',
       };
 
       state.history.unshift(entry);
