@@ -398,11 +398,11 @@
     }
     .gatt-modal-box {
       max-width: 680px;
-      max-height: 90vh;
+      max-height: 92vh;
       display: flex;
       flex-direction: column;
-      gap: 12px;
-      overflow: hidden;
+      gap: 10px;
+      overflow-y: auto;
     }
     .gatt-results-scroll {
       overflow-y: auto;
@@ -410,7 +410,39 @@
       flex-direction: column;
       gap: 10px;
       padding-right: 4px;
-      max-height: 46vh;
+      max-height: 32vh;
+    }
+    .cl831-box {
+      border: 2px solid var(--warning);
+      border-radius: 12px;
+      background: rgba(245, 158, 11, 0.08);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .cl831-log {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.74rem;
+      line-height: 1.45;
+      background: #020617;
+      color: #e2e8f0;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      max-height: 220px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    html[data-theme="sunlight"] .cl831-log {
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    .cl831-sessions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
     }
     .gatt-status-box {
       padding: 10px 12px;
@@ -700,7 +732,8 @@
       <input id="gattCustomUuid" class="form-control" type="text" placeholder="Optional: Zusätzliche Service-UUID (z. B. aae28f00-71b5-42a1-8c3c-f9cf6ac969d0)" />
 
       <div style="display:flex; flex-wrap:wrap; gap:8px;">
-        <button type="button" id="gattScanBtn" class="btn btn-primary" style="flex:1 1 220px;" onclick="runGattScan()">📡 Sensor scannen &amp; GATT auslesen</button>
+        <button type="button" id="gattScanBtn" class="btn btn-primary" style="flex:1 1 200px;" onclick="runGattScan()">📡 Sensor scannen &amp; GATT auslesen</button>
+        <button type="button" id="gattDisconnectBtn" class="btn btn-danger hidden" onclick="disconnectGattDiag()">🔌 Trennen</button>
         <button type="button" class="btn btn-outline" onclick="runDemoGatt()">▶ Demo-Diagnose anzeigen</button>
         <button type="button" id="gattCopyBtn" class="btn btn-success" disabled onclick="copyGattReport()">📋 Diagnose-Bericht kopieren</button>
       </div>
@@ -710,6 +743,25 @@
       </div>
 
       <div id="gattResults" class="gatt-results-scroll"></div>
+
+      <!-- Experimenteller CL831 Speicher-Test -->
+      <div class="cl831-box">
+        <div>
+          <h4 style="font-size:0.96rem; font-weight:900;">🧪 Experimenteller CL831 Speicher-Test (Chileaf <code>aae28f00</code>)</h4>
+          <p style="font-size:0.78rem; color:var(--text-muted); margin-top:3px;">
+            Testet rein lesend die Chileaf-Protokollbefehle auf Service <code>aae28f00</code> (RX: <code>aae28f02</code>, TX: <code>aae28f01</code>). Bei Sportstech sPulse (CL831) wird geprüft, ob gespeicherte Einheiten abrufbar sind.
+          </p>
+        </div>
+
+        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+          <button type="button" id="cl831TestBtn" class="btn btn-sm btn-warning" style="flex:1 1 210px;" onclick="runCl831MemoryTest()">🧪 CL831 Speicher abfragen (Read-Only)</button>
+          <button type="button" id="cl831TimeBtn" class="btn btn-sm btn-primary" onclick="setCl831UtcTime()">🕒 Uhrzeit auf CL831 setzen (UTC)</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick="clearCl831Log()">🧹 Log leeren</button>
+        </div>
+
+        <div id="cl831FoundSessions" class="cl831-sessions hidden"></div>
+        <div id="cl831Log" class="cl831-log">Noch keine CL831-Protokolldaten. Starte „🧪 CL831 Speicher abfragen (Read-Only)“.</div>
+      </div>
     </div>
   </div>
 
@@ -852,6 +904,20 @@
       }, 3400);
     }
 
+    /**
+     * Erzeugt einen Chileaf-Protokoll-Frame:
+     * [0xFF, length, cmd, ...payload, checksum]
+     * mit length = payload.length + 4 und checksum = ((-sum(bytes[0..len-2])) ^ 0x3A) & 0xFF
+     */
+    function chileafBuildFrame(cmd, payload = []) {
+      const length = payload.length + 4;
+      const body = [0xFF, length & 0xFF, cmd & 0xFF, ...payload.map((b) => b & 0xFF)];
+      let sum = 0;
+      for (let i = 0; i < body.length; i++) sum += body[i];
+      const checksum = ((-sum) ^ 0x3A) & 0xFF;
+      return new Uint8Array([...body, checksum]);
+    }
+
     /* ==========================================================================
        2. KONSTANTEN & GLOBALER STATE
        ========================================================================== */
@@ -866,6 +932,10 @@
     const BATTERY_CHAR_UUID = '00002a19-0000-1000-8000-00805f9b34fb';
     const DEVICE_INFO_UUID = '0000180a-0000-1000-8000-00805f9b34fb';
     const CHILEAF_CUSTOM_UUID = 'aae28f00-71b5-42a1-8c3c-f9cf6ac969d0';
+    const CHILEAF_TX_UUID = 'aae28f01-71b5-42a1-8c3c-f9cf6ac969d0';
+    const CHILEAF_RX_UUID = 'aae28f02-71b5-42a1-8c3c-f9cf6ac969d0';
+    const CHILEAF_ALT1_UUID = 'aae21541-71b5-42a1-8c3c-f9cf6ac969d0';
+    const CHILEAF_ALT2_UUID = 'aae21542-71b5-42a1-8c3c-f9cf6ac969d0';
 
     const state = {
       activeTab: 'live',
@@ -890,6 +960,13 @@
       demoInterval: null,
       demoTick: 0,
       lastGattReport: '',
+      gattDiagDevice: null,
+      gattDiagServer: null,
+      cl831RxChar: null,
+      cl831SubscribedDeviceId: null,
+      cl831Logs: [],
+      cl831RxCount: 0,
+      cl831FoundTimestamps: new Map(),
     };
 
     /* ==========================================================================
@@ -1847,12 +1924,30 @@
       box.innerHTML = html;
     }
 
+    function updateGattDisconnectButton() {
+      const btn = document.getElementById('gattDisconnectBtn');
+      if (!btn) return;
+      const connected = !!(state.gattDiagDevice && state.gattDiagDevice.gatt && state.gattDiagDevice.gatt.connected);
+      btn.classList.toggle('hidden', !connected);
+    }
+
+    function disconnectGattDiag() {
+      if (state.gattDiagDevice && state.gattDiagDevice.gatt && state.gattDiagDevice.gatt.connected) {
+        try { state.gattDiagDevice.gatt.disconnect(); } catch (_) {}
+      }
+      state.gattDiagServer = null;
+      state.cl831RxChar = null;
+      state.cl831SubscribedDeviceId = null;
+      updateGattDisconnectButton();
+      showToast('Diagnose-Verbindung getrennt.', 'info');
+    }
+
     async function runGattScan() {
       const copyBtn = document.getElementById('gattCopyBtn');
       const resultsEl = document.getElementById('gattResults');
       const scanBtn = document.getElementById('gattScanBtn');
       state.lastGattReport = '';
-      if (copyBtn) copyBtn.disabled = true;
+      if (copyBtn && state.cl831Logs.length === 0) copyBtn.disabled = true;
       if (resultsEl) resultsEl.innerHTML = '';
 
       if (!('bluetooth' in navigator)) {
@@ -1889,6 +1984,19 @@
 
         setGattStatus(`Verbinde mit <strong>${escapeHtml(device.name || 'BLE-Gerät')}</strong> (${escapeHtml(shortDeviceId(device.id))})…`);
         const server = await device.gatt.connect();
+
+        state.gattDiagDevice = device;
+        state.gattDiagServer = server;
+        state.cl831RxChar = null;
+        state.cl831SubscribedDeviceId = null;
+        updateGattDisconnectButton();
+
+        device.addEventListener('gattserverdisconnected', () => {
+          state.gattDiagServer = null;
+          state.cl831RxChar = null;
+          state.cl831SubscribedDeviceId = null;
+          updateGattDisconnectButton();
+        });
 
         setGattStatus(`Verbunden. Lese GATT-Dienste und Characteristics aus…`);
         const services = await server.getPrimaryServices();
@@ -1947,8 +2055,6 @@
           deviceId: device.id || '–',
           services: parsedServices,
         });
-
-        try { if (device.gatt.connected) device.gatt.disconnect(); } catch (_) {}
       } catch (err) {
         if (err && err.name === 'NotFoundError') {
           setGattStatus('Scan abgebrochen (kein Gerät ausgewählt).');
@@ -1957,6 +2063,7 @@
         }
       } finally {
         if (scanBtn) scanBtn.disabled = false;
+        updateGattDisconnectButton();
       }
     }
 
@@ -2061,10 +2168,17 @@
     }
 
     function copyGattReport() {
-      if (!state.lastGattReport) return;
+      const parts = [];
+      if (state.lastGattReport) parts.push(state.lastGattReport);
+      if (state.cl831Logs.length > 0) {
+        parts.push('=== CL831 Speicher-Test Log (Chileaf aae28f00) ===\n' + state.cl831Logs.join('\n'));
+      }
+      const fullReport = parts.join('\n\n');
+      if (!fullReport) return;
+
       try {
         const ta = document.createElement('textarea');
-        ta.value = state.lastGattReport;
+        ta.value = fullReport;
         ta.setAttribute('readonly', '');
         ta.style.position = 'fixed';
         ta.style.opacity = '0';
@@ -2080,11 +2194,259 @@
       } catch (_) {}
 
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(state.lastGattReport)
+        navigator.clipboard.writeText(fullReport)
           .then(() => showToast('Diagnose-Bericht in die Zwischenablage kopiert!', 'success'))
           .catch(() => showToast('Kopieren fehlgeschlagen.', 'danger'));
       } else {
         showToast('Kopieren fehlgeschlagen.', 'danger');
+      }
+    }
+
+    /* ==========================================================================
+       11b. EXPERIMENTELLER CL831 SPEICHER-TEST (CHILEAF aae28f00)
+       ========================================================================== */
+    function cl831AppendLog(message) {
+      const ts = new Date().toLocaleTimeString('de-DE', { hour12: false });
+      const line = `[${ts}] ${message}`;
+      state.cl831Logs.push(line);
+      const logEl = document.getElementById('cl831Log');
+      if (logEl) {
+        logEl.textContent = state.cl831Logs.join('\n');
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+      const copyBtn = document.getElementById('gattCopyBtn');
+      if (copyBtn) copyBtn.disabled = false;
+    }
+
+    function clearCl831Log() {
+      state.cl831Logs = [];
+      state.cl831RxCount = 0;
+      state.cl831FoundTimestamps.clear();
+      const logEl = document.getElementById('cl831Log');
+      if (logEl) logEl.textContent = 'Log geleert.';
+      renderCl831FoundSessions();
+      const copyBtn = document.getElementById('gattCopyBtn');
+      if (copyBtn && !state.lastGattReport) copyBtn.disabled = true;
+    }
+
+    function renderCl831FoundSessions() {
+      const wrap = document.getElementById('cl831FoundSessions');
+      if (!wrap) return;
+      if (state.cl831FoundTimestamps.size === 0) {
+        wrap.classList.add('hidden');
+        wrap.innerHTML = '';
+        return;
+      }
+      wrap.classList.remove('hidden');
+      const items = Array.from(state.cl831FoundTimestamps.entries()).sort((a, b) => b[0] - a[0]);
+      wrap.innerHTML = items.map(([unixTs, label]) => `
+        <button type="button" class="btn btn-sm btn-success" onclick="fetchCl831Session(${unixTs})">
+          📥 Einheit ${escapeHtml(label)} abrufen (0x22)
+        </button>
+      `).join('');
+    }
+
+    function handleCl831Notification(shortName, dataView) {
+      state.cl831RxCount++;
+      const bytes = new Uint8Array(dataView.buffer, dataView.byteOffset, dataView.byteLength);
+      const hex = bytesToHex(dataView);
+      let info = '';
+
+      if (bytes.length >= 4 && bytes[0] === 0xFF) {
+        const len = bytes[1];
+        const cmd = bytes[2];
+        const cmdHex = '0x' + cmd.toString(16).padStart(2, '0').toUpperCase();
+        info = ` | Frame len=${len} cmd=${cmdHex}`;
+
+        // End-Marker 0xFF 0xFF 0xFF 0xFF erkennen
+        for (let i = 3; i <= bytes.length - 4; i++) {
+          if (bytes[i] === 0xFF && bytes[i + 1] === 0xFF && bytes[i + 2] === 0xFF && bytes[i + 3] === 0xFF) {
+            info += ' [END-MARKER]';
+            break;
+          }
+        }
+
+        // Zeitstempel-Suche in 0x21 (HR-Liste) oder 0x24 (RR/HRV-Liste)
+        if (cmd === 0x21 || cmd === 0x24) {
+          const MIN_TS = 1577836800; // 2020-01-01
+          const MAX_TS = 2082758400; // 2036-01-01
+          const foundInPacket = [];
+          for (let i = 3; i <= bytes.length - 5; i++) {
+            const val = ((bytes[i] << 24) >>> 0) + (bytes[i + 1] << 16) + (bytes[i + 2] << 8) + bytes[i + 3];
+            if (val >= MIN_TS && val <= MAX_TS) {
+              const dtStr = new Date(val * 1000).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
+              if (!state.cl831FoundTimestamps.has(val)) {
+                state.cl831FoundTimestamps.set(val, dtStr);
+                renderCl831FoundSessions();
+              }
+              foundInPacket.push(dtStr);
+              i += 3;
+            }
+          }
+          if (foundInPacket.length > 0) {
+            info += ` | Gefundene Zeiten: ${foundInPacket.join(', ')}`;
+          }
+        }
+
+        // BPM-Auswertung bei Einzelabruf 0x22
+        if (cmd === 0x22 && bytes.length > 5) {
+          const bpmCandidates = [];
+          for (let i = 4; i < bytes.length - 1; i++) {
+            if (bytes[i] >= 35 && bytes[i] <= 230) bpmCandidates.push(bytes[i]);
+          }
+          if (bpmCandidates.length > 0) {
+            info += ` | BPM-Werte: [${bpmCandidates.join(', ')}]`;
+          }
+        }
+      }
+
+      cl831AppendLog(`RX (${shortName}): ${hex}${info}`);
+    }
+
+    async function ensureCl831Connection() {
+      if (!('bluetooth' in navigator)) {
+        throw new Error('Web Bluetooth wird in diesem Browser nicht unterstützt.');
+      }
+
+      let device = state.gattDiagDevice;
+      let server = state.gattDiagServer;
+
+      if (!device || !device.gatt || !device.gatt.connected) {
+        cl831AppendLog('Kein Gerät im Diagnose-Modal verbunden – öffne BLE-Auswahldialog…');
+        device = await navigator.bluetooth.requestDevice({
+          filters: [{ services: [HR_SERVICE_UUID] }],
+          optionalServices: [HR_SERVICE_UUID, BATTERY_SERVICE_UUID, DEVICE_INFO_UUID, CHILEAF_CUSTOM_UUID],
+        });
+        server = await device.gatt.connect();
+        state.gattDiagDevice = device;
+        state.gattDiagServer = server;
+        state.cl831RxChar = null;
+        state.cl831SubscribedDeviceId = null;
+        updateGattDisconnectButton();
+
+        device.addEventListener('gattserverdisconnected', () => {
+          state.gattDiagServer = null;
+          state.cl831RxChar = null;
+          state.cl831SubscribedDeviceId = null;
+          updateGattDisconnectButton();
+          cl831AppendLog('Verbindung zum CL831 getrennt.');
+        });
+        cl831AppendLog(`Verbunden mit ${device.name || 'BLE-Sensor'} (${shortDeviceId(device.id)}).`);
+      }
+
+      if (state.cl831RxChar && state.cl831SubscribedDeviceId === device.id) {
+        return state.cl831RxChar;
+      }
+
+      const customSvc = await server.getPrimaryService(CHILEAF_CUSTOM_UUID);
+      const rxChar = await customSvc.getCharacteristic(CHILEAF_RX_UUID);
+
+      // TX-Notifications aktivieren (aae28f01 + optional aae21541 / aae21542)
+      const notifyTargets = [
+        { uuid: CHILEAF_TX_UUID, short: 'aae28f01' },
+        { uuid: CHILEAF_ALT1_UUID, short: 'aae21541' },
+        { uuid: CHILEAF_ALT2_UUID, short: 'aae21542' },
+      ];
+
+      for (const target of notifyTargets) {
+        try {
+          const ch = await customSvc.getCharacteristic(target.uuid);
+          await ch.startNotifications();
+          ch.addEventListener('characteristicvaluechanged', (ev) => {
+            handleCl831Notification(target.short, ev.target.value);
+          });
+          cl831AppendLog(`Notify aktiviert auf ${target.short}.`);
+        } catch (_) {
+          // Optionaler Kanal nicht vorhanden
+        }
+      }
+
+      state.cl831RxChar = rxChar;
+      state.cl831SubscribedDeviceId = device.id;
+      return rxChar;
+    }
+
+    async function cl831WriteFrame(rxChar, frame, label) {
+      cl831AppendLog(`TX (aae28f02) [${label}]: ${bytesToHex(frame)}`);
+      if (typeof rxChar.writeValueWithoutResponse === 'function') {
+        try {
+          await rxChar.writeValueWithoutResponse(frame);
+          return;
+        } catch (_) {}
+      }
+      await rxChar.writeValue(frame);
+    }
+
+    async function runCl831MemoryTest() {
+      const btn = document.getElementById('cl831TestBtn');
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      try {
+        if (btn) btn.disabled = true;
+        state.cl831RxCount = 0;
+        cl831AppendLog('--- Starte CL831 Speicher-Test (Read-Only) ---');
+        const rxChar = await ensureCl831Connection();
+
+        await cl831WriteFrame(rxChar, chileafBuildFrame(0x21, [0x00]), 'HR-Historie Liste 0x21');
+        await wait(600);
+        await cl831WriteFrame(rxChar, chileafBuildFrame(0x16, [0x00]), 'Sport-/7-Tage-Historie 0x16');
+        await wait(600);
+        await cl831WriteFrame(rxChar, chileafBuildFrame(0x24, [0x00]), 'RR/HRV-Historie Liste 0x24');
+
+        cl831AppendLog('Warte 3 Sekunden auf Antworten vom Sensor…');
+        await wait(3000);
+
+        if (state.cl831RxCount > 0) {
+          cl831AppendLog(
+            `✅ Zusammenfassung: ${state.cl831RxCount} Paket(e) empfangen, ${state.cl831FoundTimestamps.size} gespeicherte Zeitstempel gefunden.`
+          );
+        } else {
+          cl831AppendLog('ℹ️ Zusammenfassung: Keine Antwort erhalten – Speicher ist leer oder die Firmware sperrt diese Befehle.');
+        }
+      } catch (err) {
+        if (err && err.name !== 'NotFoundError') {
+          cl831AppendLog(`❌ Fehler beim CL831 Speicher-Test: ${err.message || err}`);
+        } else {
+          cl831AppendLog('Scan abgebrochen (kein Gerät gewählt).');
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function fetchCl831Session(unixTs) {
+      try {
+        const rxChar = await ensureCl831Connection();
+        const t3 = (unixTs >>> 24) & 0xFF;
+        const t2 = (unixTs >>> 16) & 0xFF;
+        const t1 = (unixTs >>> 8) & 0xFF;
+        const t0 = unixTs & 0xFF;
+        const frame = chileafBuildFrame(0x22, [0x01, t3, t2, t1, t0]);
+        await cl831WriteFrame(rxChar, frame, `Einheit abrufen 0x22 (${unixTs})`);
+        showToast('Abruf-Befehl 0x22 gesendet – siehe Protokoll-Log.', 'info');
+      } catch (err) {
+        cl831AppendLog(`❌ Fehler beim Abrufen der Einheit: ${err.message || err}`);
+      }
+    }
+
+    async function setCl831UtcTime() {
+      const btn = document.getElementById('cl831TimeBtn');
+      try {
+        if (btn) btn.disabled = true;
+        const rxChar = await ensureCl831Connection();
+        const unixTs = Math.floor(Date.now() / 1000);
+        const t3 = (unixTs >>> 24) & 0xFF;
+        const t2 = (unixTs >>> 16) & 0xFF;
+        const t1 = (unixTs >>> 8) & 0xFF;
+        const t0 = unixTs & 0xFF;
+        const frame = chileafBuildFrame(0x08, [t3, t2, t1, t0]);
+        await cl831WriteFrame(rxChar, frame, `UTC-Zeit setzen 0x08 (${new Date(unixTs * 1000).toLocaleString('de-DE')})`);
+        showToast('UTC-Uhrzeit an CL831 gesendet.', 'success');
+      } catch (err) {
+        if (err && err.name !== 'NotFoundError') {
+          cl831AppendLog(`❌ Fehler beim Setzen der Uhrzeit: ${err.message || err}`);
+        }
+      } finally {
+        if (btn) btn.disabled = false;
       }
     }
 
