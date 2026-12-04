@@ -438,72 +438,60 @@
       border: 2px solid var(--border-strong); border-radius: var(--radius);
       padding: 20px; box-shadow: var(--shadow);
     }
-    .modal-box-lg {
-      max-width: 720px;
+    .gatt-modal-box {
+      max-width: 680px;
       max-height: 90vh;
       display: flex;
       flex-direction: column;
       gap: 12px;
       overflow: hidden;
     }
-    .gatt-scroll {
+    .gatt-results-scroll {
       overflow-y: auto;
       display: flex;
       flex-direction: column;
       gap: 10px;
       padding-right: 4px;
-      flex: 1 1 auto;
+      max-height: 46vh;
+    }
+    .gatt-status-box {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+      font-size: 0.84rem;
+      font-weight: 800;
+    }
+    .gatt-status-box.error {
+      border-color: var(--danger);
+      color: var(--danger);
+      background: rgba(225, 29, 72, 0.12);
+    }
+    .gatt-status-box.ok {
+      border-color: var(--success);
+      background: rgba(16, 185, 129, 0.12);
     }
     .gatt-service-card {
       border: 2px solid var(--border);
       border-radius: 12px;
       background: var(--surface-3);
-      padding: 12px;
+      padding: 10px 12px;
     }
     .gatt-service-card.custom {
       border-color: var(--warning);
       background: rgba(245, 158, 11, 0.1);
     }
-    .gatt-custom-hint {
-      margin-top: 6px;
-      padding: 6px 10px;
-      border-radius: 8px;
-      background: rgba(245, 158, 11, 0.2);
-      color: var(--warning);
-      font-size: 0.78rem;
-      font-weight: 800;
-    }
-    html[data-theme="sunlight"] .gatt-custom-hint {
-      color: #92400e;
-    }
     .gatt-char-row {
       margin-top: 8px;
       padding-top: 8px;
       border-top: 1px solid var(--border);
-      font-size: 0.8rem;
+      font-size: 0.78rem;
     }
-    .prop-tag {
-      display: inline-block;
-      padding: 2px 7px;
-      border-radius: 6px;
-      font-size: 0.7rem;
-      font-weight: 900;
-      background: var(--surface-2);
-      margin-right: 4px;
-      margin-top: 4px;
-      text-transform: uppercase;
-    }
-    .gatt-val-box {
-      margin-top: 6px;
-      padding: 6px 8px;
-      border-radius: 8px;
-      background: rgba(0, 0, 0, 0.22);
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.76rem;
+    .gatt-uuid {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.75rem;
       word-break: break-all;
-    }
-    html[data-theme="sunlight"] .gatt-val-box {
-      background: rgba(15, 23, 42, 0.08);
+      color: var(--text-muted);
     }
     .form-group { margin-bottom: 14px; }
     .form-group label { display: block; font-size: 0.76rem; font-weight: 800; text-transform: uppercase; color: var(--text-muted); margin-bottom: 5px; }
@@ -579,10 +567,10 @@
             </div>
           </div>
           <div class="header-toggles">
-            <button class="btn btn-sm btn-outline" onclick="openGattModal()">🔍 GATT-Diagnose</button>
             <button id="wakeLockBtn" class="btn btn-sm btn-outline" onclick="toggleWakeLock()">📱 Display: Auto</button>
             <button id="audioToggleBtn" class="btn btn-sm btn-outline" onclick="toggleAudio()">🔊 Ton: AN</button>
             <button id="themeToggleBtn" class="btn btn-sm btn-outline" onclick="toggleTheme()">☀️ Sonnenlicht</button>
+            <button class="btn btn-sm btn-outline" onclick="openGattModal()">🔍 GATT-Diagnose</button>
           </div>
         </div>
 
@@ -775,16 +763,47 @@
         </div>
       </div>
 
-      <!-- Bluetooth Sensor-Diagnose (sPulse Speicher prüfen) -->
-      <div class="card" style="border-color:var(--warning);">
-        <h2 style="font-size:1.15rem; font-weight:900; margin-bottom:6px;">Bluetooth Sensor-Diagnose (sPulse Speicher prüfen)</h2>
+      <!-- BLE GATT-Diagnose Karte -->
+      <div class="card">
+        <h2 style="font-size:1.15rem; font-weight:900; margin-bottom:6px;">🔍 BLE GATT-Diagnose</h2>
         <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:14px;">
-          Liest alle Bluetooth-GATT-Dienste, Characteristics und Firmware-Infos deines Sportstech sPulse aus und hebt herstellereigene Dienste (z. B. mögliche Chileaf-Speicher-/Steuerungsdienste) hervor.
+          Liest alle verfügbaren Bluetooth-Dienste (Standard- &amp; herstellereigene Chileaf/sPulse-UUIDs) und Characteristics eines Sensors aus, um Firmware- und Speicherfunktionen zu prüfen.
         </p>
-        <button class="btn btn-warning" onclick="openGattModal()">🔍 GATT-Diagnose</button>
+        <button class="btn btn-primary" onclick="openGattModal()">🔍 GATT-Diagnose öffnen</button>
       </div>
     </section>
 
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: BLE GATT-DIAGNOSE                                              -->
+  <!-- ===================================================================== -->
+  <div id="gattModal" class="modal-backdrop hidden">
+    <div class="modal-box gatt-modal-box">
+      <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:10px;">
+        <div>
+          <h3 style="font-size:1.18rem; font-weight:900;">🔍 BLE GATT-Diagnose</h3>
+          <p style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;">
+            Prüft Standard- und herstellereigene Chileaf/sPulse-Dienste.
+          </p>
+        </div>
+        <button type="button" class="icon-btn" onclick="closeGattModal()" title="Schließen">✕</button>
+      </div>
+
+      <input id="gattCustomUuid" class="form-control" type="text" placeholder="Optional: Zusätzliche Service-UUID (z. B. 0xfff0 oder 128-Bit)" />
+
+      <div style="display:flex; flex-wrap:wrap; gap:8px;">
+        <button type="button" id="gattScanBtn" class="btn btn-primary" style="flex:1 1 220px;" onclick="runGattScan()">📡 Sensor scannen &amp; GATT auslesen</button>
+        <button type="button" class="btn btn-outline" onclick="runDemoGatt()">▶ Demo-Diagnose anzeigen</button>
+        <button type="button" id="gattCopyBtn" class="btn btn-success" disabled onclick="copyGattReport()">📋 Diagnose-Bericht kopieren</button>
+      </div>
+
+      <div id="gattStatusBox" class="gatt-status-box">
+        Bereit. Starte einen Sensor-Scan oder teste die Demo-Diagnose.
+      </div>
+
+      <div id="gattResults" class="gatt-results-scroll"></div>
+    </div>
   </div>
 
   <!-- ===================================================================== -->
@@ -889,12 +908,6 @@
      * - 400m-Stoppuhr (Massenstart, Einzelstart, Auto-Versatz), Splits, 60s/120s Erholung
      * ==========================================================================
      */
-
-function shortDeviceId(id) {
-  if (!id) return '—';
-  const s = String(id);
-  return s.length > 10 ? s.slice(0, 6) + '…' + s.slice(-4) : s;
-}
 
     const MAX_ATHLETES = 10;
     const LS_PROFILES = 'trackpulse_profiles_v1';
@@ -1303,6 +1316,366 @@ function shortDeviceId(id) {
 
     function esc(s) {
       return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function escapeHtml(s) {
+      return esc(s);
+    }
+
+    function bytesToHex(dataView) {
+      if (!dataView || typeof dataView.byteLength !== 'number') return '';
+      const out = [];
+      for (let i = 0; i < dataView.byteLength; i++) {
+        out.push(dataView.getUint8(i).toString(16).padStart(2, '0').toUpperCase());
+      }
+      return out.join(' ');
+    }
+
+    function bytesToText(dataView) {
+      if (!dataView || typeof dataView.byteLength !== 'number') return '';
+      try {
+        const bytes = new Uint8Array(dataView.buffer, dataView.byteOffset, dataView.byteLength);
+        const decoded = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+        // Nur druckbare Zeichen anzeigen
+        const cleaned = decoded.replace(/[^\x20-\x7EÄÖÜäöüß]/g, '').trim();
+        return cleaned;
+      } catch (_) {
+        return '';
+      }
+    }
+
+    // ==========================================================================
+    // BLE GATT-DIAGNOSE (Vollständig abgesichert mit try/catch)
+    // ==========================================================================
+    let lastGattReportText = '';
+
+    const GATT_STANDARD_UUIDS = {
+      '00001800-0000-1000-8000-00805f9b34fb': 'Generic Access (0x1800)',
+      '00001801-0000-1000-8000-00805f9b34fb': 'Generic Attribute (0x1801)',
+      '0000180a-0000-1000-8000-00805f9b34fb': 'Device Information (0x180A)',
+      '0000180d-0000-1000-8000-00805f9b34fb': 'Heart Rate Service (0x180D)',
+      '0000180f-0000-1000-8000-00805f9b34fb': 'Battery Service (0x180F)',
+      '6e400001-b5a3-f393-e0a9-e50e24dcca9e': 'Nordic UART / Chileaf Custom',
+      '0000fff0-0000-1000-8000-00805f9b34fb': 'Vendor Custom Service (0xFFF0)',
+      '0000ffe0-0000-1000-8000-00805f9b34fb': 'Vendor Custom Service (0xFFE0)',
+      '0000fee0-0000-1000-8000-00805f9b34fb': 'Vendor Custom Service (0xFEE0)',
+      '0000fee7-0000-1000-8000-00805f9b34fb': 'Vendor Custom Service (0xFEE7)',
+    };
+
+    const GATT_CHAR_NAMES = {
+      '00002a00-0000-1000-8000-00805f9b34fb': 'Device Name',
+      '00002a19-0000-1000-8000-00805f9b34fb': 'Battery Level',
+      '00002a24-0000-1000-8000-00805f9b34fb': 'Model Number',
+      '00002a25-0000-1000-8000-00805f9b34fb': 'Serial Number',
+      '00002a26-0000-1000-8000-00805f9b34fb': 'Firmware Revision',
+      '00002a27-0000-1000-8000-00805f9b34fb': 'Hardware Revision',
+      '00002a29-0000-1000-8000-00805f9b34fb': 'Manufacturer Name',
+      '00002a37-0000-1000-8000-00805f9b34fb': 'Heart Rate Measurement',
+      '00002a38-0000-1000-8000-00805f9b34fb': 'Body Sensor Location',
+      '6e400002-b5a3-f393-e0a9-e50e24dcca9e': 'Nordic UART RX (Write)',
+      '6e400003-b5a3-f393-e0a9-e50e24dcca9e': 'Nordic UART TX (Notify)',
+    };
+
+    function isCustomGattService(uuid) {
+      const u = String(uuid || '').toLowerCase();
+      if (u.startsWith('00001800-') || u.startsWith('00001801-') || u.startsWith('0000180a-') || u.startsWith('0000180d-') || u.startsWith('0000180f-')) {
+        return false;
+      }
+      return true;
+    }
+
+    function normalizeOptionalUuid(raw) {
+      const s = String(raw || '').trim().toLowerCase();
+      if (!s) return null;
+      if (/^0x[0-9a-f]{4}$/.test(s)) return parseInt(s, 16);
+      if (/^[0-9a-f]{4}$/.test(s)) return parseInt('0x' + s, 16);
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s)) return s;
+      return null;
+    }
+
+    function openGattModal() {
+      document.getElementById('gattModal').classList.remove('hidden');
+    }
+
+    function closeGattModal() {
+      document.getElementById('gattModal').classList.add('hidden');
+    }
+
+    function setGattStatus(htmlText, mode = '') {
+      const box = document.getElementById('gattStatusBox');
+      if (!box) return;
+      box.className = 'gatt-status-box' + (mode ? ' ' + mode : '');
+      box.innerHTML = htmlText;
+    }
+
+    async function runGattScan() {
+      const copyBtn = document.getElementById('gattCopyBtn');
+      const resultsEl = document.getElementById('gattResults');
+      const scanBtn = document.getElementById('gattScanBtn');
+      lastGattReportText = '';
+      if (copyBtn) copyBtn.disabled = true;
+      if (resultsEl) resultsEl.innerHTML = '';
+
+      if (!('bluetooth' in navigator)) {
+        setGattStatus('Web Bluetooth wird in diesem Browser nicht unterstützt. Bitte Google Chrome auf Android verwenden.', 'error');
+        return;
+      }
+
+      const optionalServices = [
+        'heart_rate',
+        'battery_service',
+        'device_information',
+        'generic_access',
+        '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
+        '0000fff0-0000-1000-8000-00805f9b34fb',
+        '0000ffe0-0000-1000-8000-00805f9b34fb',
+        '0000fee0-0000-1000-8000-00805f9b34fb',
+        '0000fee7-0000-1000-8000-00805f9b34fb',
+      ];
+
+      const customInput = document.getElementById('gattCustomUuid')?.value || '';
+      if (customInput.trim()) {
+        const parsed = normalizeOptionalUuid(customInput);
+        if (parsed !== null) {
+          optionalServices.push(parsed);
+        } else {
+          showToast('Ungültiges UUID-Format im optionalen Feld (ignoriert).', 'warning');
+        }
+      }
+
+      let device = null;
+      try {
+        if (scanBtn) scanBtn.disabled = true;
+        setGattStatus('Öffne Bluetooth-Auswahl… Bitte Sportstech sPulse auswählen.');
+
+        device = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices,
+        });
+
+        setGattStatus(`Verbinde mit <strong>${escapeHtml(device.name || 'Unbekanntes Gerät')}</strong> (${escapeHtml(shortDeviceId(device.id))})…`);
+        const server = await device.gatt.connect();
+
+        setGattStatus(`Verbunden mit <strong>${escapeHtml(device.name || 'BLE-Gerät')}</strong>. Lese GATT-Dienste und Characteristics aus…`);
+        const services = await server.getPrimaryServices();
+        const parsedServices = [];
+
+        for (const svc of services) {
+          const svcUuid = String(svc.uuid).toLowerCase();
+          const svcObj = {
+            uuid: svcUuid,
+            label: GATT_STANDARD_UUIDS[svcUuid] || (isCustomGattService(svcUuid) ? 'Custom / Vendor Service' : 'Standard Service'),
+            isCustom: isCustomGattService(svcUuid),
+            characteristics: [],
+          };
+
+          try {
+            const chars = await svc.getCharacteristics();
+            for (const ch of chars) {
+              const chUuid = String(ch.uuid).toLowerCase();
+              const props = [];
+              if (ch.properties.read) props.push('read');
+              if (ch.properties.write) props.push('write');
+              if (ch.properties.writeWithoutResponse) props.push('writeNoResp');
+              if (ch.properties.notify) props.push('notify');
+              if (ch.properties.indicate) props.push('indicate');
+
+              let hexVal = '';
+              let textVal = '';
+              if (ch.properties.read) {
+                try {
+                  const dv = await ch.readValue();
+                  hexVal = bytesToHex(dv);
+                  if (chUuid === '00002a19-0000-1000-8000-00805f9b34fb' && dv.byteLength >= 1) {
+                    textVal = `${dv.getUint8(0)} %`;
+                  } else {
+                    textVal = bytesToText(dv);
+                  }
+                } catch (readErr) {
+                  textVal = `(Lesen blockiert: ${readErr.message || 'Fehler'})`;
+                }
+              }
+
+              svcObj.characteristics.push({
+                uuid: chUuid,
+                label: GATT_CHAR_NAMES[chUuid] || 'Characteristic',
+                properties: props,
+                hex: hexVal,
+                text: textVal,
+              });
+            }
+          } catch (chErr) {
+            svcObj.error = chErr.message || 'Characteristics nicht lesbar';
+          }
+
+          parsedServices.push(svcObj);
+        }
+
+        renderGattResult({
+          deviceName: device.name || 'Unbekanntes BLE-Gerät',
+          deviceId: device.id || '–',
+          isDemo: false,
+          services: parsedServices,
+        });
+
+        try { if (device.gatt.connected) device.gatt.disconnect(); } catch (_) {}
+      } catch (err) {
+        if (err && err.name === 'NotFoundError') {
+          setGattStatus('Scan abgebrochen (kein Gerät ausgewählt).');
+        } else {
+          setGattStatus(`Fehler: ${escapeHtml(err?.message || String(err))}`, 'error');
+        }
+      } finally {
+        if (scanBtn) scanBtn.disabled = false;
+      }
+    }
+
+    function runDemoGatt() {
+      try {
+        renderGattResult({
+          deviceName: 'Sportstech sPulse (Demo)',
+          deviceId: 'demo-chileaf-spulse-01',
+          isDemo: true,
+          services: [
+            {
+              uuid: '0000180d-0000-1000-8000-00805f9b34fb',
+              label: 'Heart Rate Service (0x180D)',
+              isCustom: false,
+              characteristics: [
+                { uuid: '00002a37-0000-1000-8000-00805f9b34fb', label: 'Heart Rate Measurement', properties: ['notify'], hex: '', text: '' },
+                { uuid: '00002a38-0000-1000-8000-00805f9b34fb', label: 'Body Sensor Location', properties: ['read'], hex: '02', text: 'Wrist/Arm' },
+              ],
+            },
+            {
+              uuid: '0000180f-0000-1000-8000-00805f9b34fb',
+              label: 'Battery Service (0x180F)',
+              isCustom: false,
+              characteristics: [
+                { uuid: '00002a19-0000-1000-8000-00805f9b34fb', label: 'Battery Level', properties: ['read', 'notify'], hex: '5C', text: '92 %' },
+              ],
+            },
+            {
+              uuid: '0000180a-0000-1000-8000-00805f9b34fb',
+              label: 'Device Information (0x180A)',
+              isCustom: false,
+              characteristics: [
+                { uuid: '00002a29-0000-1000-8000-00805f9b34fb', label: 'Manufacturer Name', properties: ['read'], hex: '43 68 69 6C 65 61 66', text: 'Chileaf' },
+                { uuid: '00002a24-0000-1000-8000-00805f9b34fb', label: 'Model Number', properties: ['read'], hex: '43 4C 38 33 39', text: 'CL839' },
+                { uuid: '00002a26-0000-1000-8000-00805f9b34fb', label: 'Firmware Revision', properties: ['read'], hex: '76 32 2E 34 2E 31', text: 'v2.4.1' },
+              ],
+            },
+            {
+              uuid: '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
+              label: 'Nordic UART / Chileaf Custom',
+              isCustom: true,
+              characteristics: [
+                { uuid: '6e400002-b5a3-f393-e0a9-e50e24dcca9e', label: 'Nordic UART RX (Write)', properties: ['write', 'writeNoResp'], hex: '', text: '' },
+                { uuid: '6e400003-b5a3-f393-e0a9-e50e24dcca9e', label: 'Nordic UART TX (Notify)', properties: ['notify'], hex: '', text: '' },
+              ],
+            },
+            {
+              uuid: '0000fff0-0000-1000-8000-00805f9b34fb',
+              label: 'Vendor Custom Service (0xFFF0)',
+              isCustom: true,
+              characteristics: [
+                { uuid: '0000fff1-0000-1000-8000-00805f9b34fb', label: 'Custom Data / Sync', properties: ['read', 'notify'], hex: '01 00', text: '' },
+              ],
+            },
+          ],
+        });
+      } catch (err) {
+        setGattStatus(`Demo-Fehler: ${escapeHtml(err?.message || String(err))}`, 'error');
+      }
+    }
+
+    function renderGattResult(result) {
+      const resultsEl = document.getElementById('gattResults');
+      const copyBtn = document.getElementById('gattCopyBtn');
+      const customCount = result.services.filter((s) => s.isCustom).length;
+
+      setGattStatus(
+        `<div><strong>${escapeHtml(result.deviceName)}</strong> · ID: <span class="tabular">${escapeHtml(shortDeviceId(result.deviceId))}</span></div>
+         <div style="margin-top:4px;">🟢 Verbunden · <strong>${result.services.length} Dienste</strong> (${customCount} Custom)</div>`,
+        'ok'
+      );
+
+      // HTML-Liste rendern
+      resultsEl.innerHTML = result.services.map((s) => {
+        const charsHtml = (s.characteristics || []).map((c) => `
+          <div class="gatt-char-row">
+            <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+              <strong>${escapeHtml(c.label)}</strong>
+              <span class="pill">${escapeHtml((c.properties || []).join(', ') || '–')}</span>
+            </div>
+            <div class="gatt-uuid">${escapeHtml(c.uuid)}</div>
+            ${(c.text || c.hex) ? `<div style="margin-top:4px;">${c.text ? `Text: <strong>${escapeHtml(c.text)}</strong>` : ''}${c.text && c.hex ? ' · ' : ''}${c.hex ? `Hex: <code>${escapeHtml(c.hex)}</code>` : ''}</div>` : ''}
+          </div>
+        `).join('');
+
+        return `
+          <div class="gatt-service-card ${s.isCustom ? 'custom' : ''}">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <strong>${escapeHtml(s.label)}</strong>
+              ${s.isCustom ? '<span class="pill" style="background:var(--warning); color:#020617;">CUSTOM</span>' : '<span class="pill">STANDARD</span>'}
+            </div>
+            <div class="gatt-uuid">${escapeHtml(s.uuid)}</div>
+            ${s.error ? `<div style="color:var(--danger); font-size:0.78rem; margin-top:4px;">${escapeHtml(s.error)}</div>` : charsHtml}
+          </div>
+        `;
+      }).join('');
+
+      // Klartext-Bericht für Zwischenablage erzeugen
+      const lines = [
+        `=== TrackPulse Coach BLE GATT-Diagnose ===`,
+        `Gerät: ${result.deviceName}`,
+        `ID: ${result.deviceId}`,
+        `Zeitpunkt: ${new Date().toLocaleString('de-DE')}`,
+        `Dienste gesamt: ${result.services.length} (Custom: ${customCount})`,
+        ``,
+      ];
+      for (const s of result.services) {
+        lines.push(`[${s.isCustom ? 'CUSTOM' : 'STANDARD'}] ${s.label} (${s.uuid})`);
+        for (const c of (s.characteristics || [])) {
+          let line = `  - ${c.label} (${c.uuid}) [${(c.properties || []).join(', ')}]`;
+          if (c.text) line += ` | Text: "${c.text}"`;
+          if (c.hex) line += ` | Hex: ${c.hex}`;
+          lines.push(line);
+        }
+      }
+      lastGattReportText = lines.join('\n');
+
+      if (copyBtn) copyBtn.disabled = false;
+    }
+
+    function copyGattReport() {
+      if (!lastGattReportText) {
+        showToast('Noch kein Diagnose-Bericht vorhanden.', 'warning');
+        return;
+      }
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = lastGattReportText;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, ta.value.length);
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (ok) {
+          showToast('Diagnose-Bericht in die Zwischenablage kopiert!', 'success');
+          return;
+        }
+      } catch (_) {}
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(lastGattReportText)
+          .then(() => showToast('Diagnose-Bericht in die Zwischenablage kopiert!', 'success'))
+          .catch(() => showToast('Kopieren fehlgeschlagen.', 'danger'));
+      } else {
+        showToast('Kopieren fehlgeschlagen.', 'danger');
+      }
     }
   </script>
 </body>
