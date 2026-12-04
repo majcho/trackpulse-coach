@@ -890,6 +890,12 @@
      * ==========================================================================
      */
 
+function shortDeviceId(id) {
+  if (!id) return '—';
+  const s = String(id);
+  return s.length > 10 ? s.slice(0, 6) + '…' + s.slice(-4) : s;
+}
+
     const MAX_ATHLETES = 10;
     const LS_PROFILES = 'trackpulse_profiles_v1';
     const LS_HISTORY = 'trackpulse_history_v1';
