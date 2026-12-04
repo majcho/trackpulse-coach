@@ -1,1423 +1,2687 @@
 <!DOCTYPE html>
-<html lang="de" class="dark">
+<html lang="de" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>TrackPulse Coach – 400m Bahn Pulstracker</title>
-  <!-- Tailwind CSS via CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Inter Font -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
-          },
-        },
-      },
-    };
-  </script>
+  <title>TrackPulse Coach – 400m Stoppuhr, BLE-Persistenz &amp; Historie</title>
   <style>
-    /* Sanfte Übergänge & saubere Tabular-Ziffern für springende Pulswerte */
+    /* ==========================================================================
+       DESIGN TOKENS & THEMES (Dark Mode Standard + High-Contrast Sonnenlicht)
+       ========================================================================== */
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --surface-3: #0f172a;
+      --border: #283548;
+      --border-strong: #3b4c66;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --success: #10b981;
+      --success-dark: #059669;
+      --warning: #f59e0b;
+      --danger: #e11d48;
+      --danger-dark: #be123c;
+      --radius: 18px;
+      --radius-sm: 12px;
+      --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+
+      /* Zonenfarben Dark */
+      --z1-bg: #1e293b; --z1-border: #64748b; --z1-badge: #475569; --z1-stroke: #cbd5e1;
+      --z2-bg: #172554; --z2-border: #3b82f6; --z2-badge: #2563eb; --z2-stroke: #60a5fa;
+      --z3-bg: #064e3b; --z3-border: #10b981; --z3-badge: #059669; --z3-stroke: #34d399;
+      --z4-bg: #431407; --z4-border: #f97316; --z4-badge: #ea580c; --z4-stroke: #fb923c;
+      --z5-bg: #4c0519; --z5-border: #f43f5e; --z5-badge: #e11d48; --z5-stroke: #fb7185;
+    }
+
+    html[data-theme="sunlight"] {
+      --bg: #ffffff;
+      --surface: #ffffff;
+      --surface-2: #e2e8f0;
+      --surface-3: #f8fafc;
+      --border: #64748b;
+      --border-strong: #000000;
+      --text: #000000;
+      --text-muted: #1e293b;
+      --shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+
+      /* Zonenfarben High-Contrast Sonnenlicht */
+      --z1-bg: #ffffff; --z1-border: #334155; --z1-badge: #1e293b; --z1-stroke: #0f172a;
+      --z2-bg: #eff6ff; --z2-border: #1d4ed8; --z2-badge: #1d4ed8; --z2-stroke: #1d4ed8;
+      --z3-bg: #ecfdf5; --z3-border: #047857; --z3-badge: #047857; --z3-stroke: #047857;
+      --z4-bg: #fff7ed; --z4-border: #c2410c; --z4-badge: #c2410c; --z4-stroke: #c2410c;
+      --z5-bg: #fff1f2; --z5-border: #be123c; --z5-badge: #be123c; --z5-stroke: #be123c;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
     body {
-      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.4;
       -webkit-tap-highlight-color: transparent;
+      min-height: 100vh;
     }
-    .tabular-nums {
-      font-variant-numeric: tabular-nums;
+
+    .tabular { font-variant-numeric: tabular-nums; }
+    .hidden { display: none !important; }
+
+    .app-container {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
     }
-    /* Dezente Puls-Animation für Live-Status */
-    @keyframes pulse-fast {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.45; transform: scale(0.85); }
+
+    /* ==========================================================================
+       CARDS, BUTTONS & NAVIGATION (Touch-optimiert >= 48px)
+       ========================================================================== */
+    .card {
+      background: var(--surface);
+      border: 2px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      box-shadow: var(--shadow);
     }
-    .animate-pulse-fast {
-      animation: pulse-fast 1.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 48px;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      border: 2px solid transparent;
+      font-weight: 800;
+      font-size: 0.92rem;
+      cursor: pointer;
+      user-select: none;
+      transition: transform 0.08s ease, background 0.15s ease, opacity 0.15s ease;
+      color: var(--text);
+      background: var(--surface-2);
+    }
+    .btn:active { transform: scale(0.96); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-sm { min-height: 44px; padding: 8px 12px; font-size: 0.84rem; border-radius: 10px; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-success { background: var(--success-dark); color: #fff; }
+    .btn-success:hover { background: #047857; }
+    .btn-warning { background: var(--warning); color: #020617; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-danger:hover { background: var(--danger-dark); }
+    .btn-outline { background: transparent; border-color: var(--border-strong); color: var(--text); }
+    .btn-outline.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+
+    /* Top Tab Navigation */
+    .tab-nav {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      background: var(--surface);
+      border: 2px solid var(--border);
+      border-radius: var(--radius);
+      padding: 6px;
+      position: sticky;
+      top: 8px;
+      z-index: 40;
+      box-shadow: var(--shadow);
+    }
+    .tab-btn {
+      min-height: 48px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      border: 2px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-weight: 900;
+      font-size: 0.88rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .tab-btn.active {
+      background: var(--primary);
+      color: #fff;
+    }
+    .badge-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 6px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 900;
+      background: rgba(255, 255, 255, 0.22);
+      color: inherit;
+    }
+    .tab-btn:not(.active) .badge-count {
+      background: var(--surface-2);
+      color: var(--text);
+    }
+
+    /* ==========================================================================
+       HEADER
+       ========================================================================== */
+    .header-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon {
+      width: 46px; height: 46px; border-radius: 14px;
+      background: linear-gradient(135deg, #e11d48, #f97316);
+      display: flex; align-items: center; justify-content: center;
+      color: #fff; font-size: 1.4rem; font-weight: 900; flex-shrink: 0;
+    }
+    .brand h1 { font-size: 1.32rem; font-weight: 900; letter-spacing: -0.02em; line-height: 1.1; }
+    .brand-meta { display: flex; align-items: center; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 10px; border-radius: 999px;
+      font-size: 0.76rem; font-weight: 800;
+      background: var(--surface-2); color: var(--text);
+    }
+    .header-toggles { display: flex; gap: 6px; flex-wrap: wrap; }
+    .header-actions {
+      display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px;
+    }
+    .header-actions .btn { flex: 1 1 180px; }
+
+    .banner {
+      border: 2px solid var(--warning);
+      background: rgba(245, 158, 11, 0.14);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+      font-size: 0.85rem;
+    }
+
+    /* ==========================================================================
+       ZENTRALE 400M-STOPPUHR
+       ========================================================================== */
+    .stopwatch-card { border-color: var(--primary); }
+    .sw-header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;
+    }
+    .sw-label {
+      font-size: 0.78rem; font-weight: 900; text-transform: uppercase;
+      letter-spacing: 0.06em; color: var(--primary); display: flex; align-items: center; gap: 8px;
+    }
+    .sw-display {
+      font-size: clamp(2.5rem, 8vw, 3.8rem);
+      font-weight: 900; letter-spacing: -0.03em; line-height: 1; margin-top: 4px;
+    }
+
+    .stagger-banner {
+      margin-top: 12px;
+      padding: 12px 16px;
+      border-radius: var(--radius-sm);
+      background: linear-gradient(90deg, rgba(37, 99, 235, 0.22), rgba(16, 185, 129, 0.18));
+      border: 2px solid var(--primary);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .stagger-countdown-num { font-size: 2rem; font-weight: 900; color: var(--warning); }
+
+    .sw-section {
+      margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .config-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .config-label {
+      font-size: 0.78rem; font-weight: 900; text-transform: uppercase;
+      color: var(--text-muted); min-width: 118px;
+    }
+    .chip-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .chip {
+      min-height: 44px; padding: 6px 12px; border-radius: 10px;
+      border: 2px solid var(--border); background: var(--surface-3);
+      color: var(--text); font-weight: 800; font-size: 0.85rem; cursor: pointer;
+    }
+    .chip.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .num-input, .text-input {
+      min-height: 44px; padding: 8px 12px; border-radius: 10px;
+      border: 2px solid var(--border); background: var(--surface-3); color: var(--text);
+      font-weight: 800; font-size: 0.9rem;
+    }
+    .num-input { width: 86px; }
+    .text-input { flex: 1 1 220px; }
+
+    .mode-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .mode-tab {
+      min-height: 48px; padding: 8px 10px; border-radius: 12px;
+      border: 2px solid var(--border); background: var(--surface-3);
+      color: var(--text); font-weight: 800; font-size: 0.85rem; cursor: pointer;
+      text-align: center;
+    }
+    .mode-tab.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+
+    .sw-controls-grid {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px;
+    }
+    @media (min-width: 640px) { .sw-controls-grid { grid-template-columns: repeat(5, 1fr); } }
+
+    .save-session-bar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      background: var(--surface-3); border: 2px solid var(--border);
+      padding: 10px; border-radius: 12px;
+    }
+
+    .toggle-row {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      background: var(--surface-3); border: 1px solid var(--border);
+      padding: 10px 12px; border-radius: 12px;
+    }
+    .checkbox-label {
+      display: inline-flex; align-items: center; gap: 10px; font-weight: 800; font-size: 0.88rem; cursor: pointer;
+    }
+    .checkbox-label input { width: 22px; height: 22px; accent-color: var(--success-dark); cursor: pointer; }
+
+    /* ==========================================================================
+       ATHLETEN-GRID & KACHELN
+       ========================================================================== */
+    .athlete-grid {
+      display: grid; grid-template-columns: 1fr; gap: 14px;
+    }
+    @media (min-width: 640px) { .athlete-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (min-width: 1024px) { .athlete-grid { grid-template-columns: repeat(3, 1fr); } }
+    @media (min-width: 1320px) { .athlete-grid { grid-template-columns: repeat(4, 1fr); } }
+
+    .athlete-tile {
+      border-radius: var(--radius);
+      border: 3px solid var(--z1-border);
+      background: var(--z1-bg);
+      padding: 14px;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+      box-shadow: var(--shadow);
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+    .athlete-tile.z1 { background: var(--z1-bg); border-color: var(--z1-border); }
+    .athlete-tile.z2 { background: var(--z2-bg); border-color: var(--z2-border); }
+    .athlete-tile.z3 { background: var(--z3-bg); border-color: var(--z3-border); }
+    .athlete-tile.z4 { background: var(--z4-bg); border-color: var(--z4-border); }
+    .athlete-tile.z5 { background: var(--z5-bg); border-color: var(--z5-border); }
+
+    .tile-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .tile-name-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .band-tag {
+      padding: 2px 7px; border-radius: 6px; font-size: 0.72rem; font-weight: 900;
+      background: rgba(128, 128, 128, 0.25);
+    }
+    .tile-name { font-size: 1.12rem; font-weight: 900; line-height: 1.15; }
+    .tile-sub { font-size: 0.75rem; font-weight: 700; color: var(--text-muted); margin-top: 2px; }
+    .icon-btn {
+      min-width: 44px; min-height: 44px; border-radius: 10px; border: 1px solid var(--border);
+      background: rgba(128, 128, 128, 0.14); color: var(--text); cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; font-size: 1.05rem;
+    }
+
+    /* Signal-Frische */
+    .status-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .dot-live { background: var(--success); animation: pulseLive 1.2s infinite; }
+    .dot-warn { background: var(--warning); animation: blink 1s infinite; }
+    .dot-off { background: var(--text-muted); }
+    @keyframes pulseLive { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.35); opacity: 0.55; } }
+    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+
+    .hr-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
+    .hr-big { font-size: 2.9rem; font-weight: 900; line-height: 0.95; letter-spacing: -0.03em; }
+    .hr-stale { opacity: 0.48; }
+    .hr-unit { font-size: 0.75rem; font-weight: 800; color: var(--text-muted); margin-left: 3px; }
+    .stale-note { font-size: 0.74rem; font-weight: 800; color: var(--warning); margin-top: 3px; }
+    .zone-badge {
+      display: inline-block; padding: 3px 9px; border-radius: 8px;
+      font-size: 0.78rem; font-weight: 900; color: #fff; background: var(--z1-badge);
+    }
+    .sparkline-box {
+      height: 36px; width: 100%; border-radius: 10px;
+      background: rgba(0, 0, 0, 0.16); padding: 3px 4px; overflow: hidden;
+    }
+    html[data-theme="sunlight"] .sparkline-box { background: rgba(15, 23, 42, 0.08); }
+
+    /* Individuelle Athleten-Stoppuhr Box */
+    .ath-timer-box {
+      background: rgba(0, 0, 0, 0.22);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+    }
+    html[data-theme="sunlight"] .ath-timer-box { background: rgba(15, 23, 42, 0.05); }
+    .ath-timer-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      font-size: 0.74rem; font-weight: 800; color: var(--text-muted);
+    }
+    .ath-timer-val { font-size: 1.85rem; font-weight: 900; line-height: 1.1; margin-top: 2px; }
+    .ath-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+    .ath-actions.single { grid-template-columns: 1fr; }
+
+    .rec-box {
+      margin-top: 8px; padding: 8px 10px; border-radius: 10px;
+      background: rgba(16, 185, 129, 0.16); border: 1px solid var(--success);
+      font-size: 0.78rem; font-weight: 800;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .rec-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+
+    .splits-mini {
+      margin-top: 6px; border-radius: 10px; overflow: hidden;
+      border: 1px solid var(--border); background: rgba(0, 0, 0, 0.14);
+      font-size: 0.74rem;
+    }
+    html[data-theme="sunlight"] .splits-mini { background: #ffffff; }
+    .splits-mini table { width: 100%; border-collapse: collapse; }
+    .splits-mini th, .splits-mini td { padding: 4px 6px; text-align: right; }
+    .splits-mini th:first-child, .splits-mini td:first-child { text-align: left; }
+    .splits-mini thead { background: rgba(128, 128, 128, 0.18); font-weight: 900; }
+    .splits-mini tr + tr { border-top: 1px solid rgba(128, 128, 128, 0.2); }
+    .splits-mini tr.finish-row { font-weight: 900; background: rgba(16, 185, 129, 0.16); }
+
+    /* ==========================================================================
+       HISTORIE & PROFILE TABELLEN / LISTEN
+       ========================================================================== */
+    .filter-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .history-item {
+      border: 2px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface-3);
+      overflow: hidden;
+    }
+    .history-head {
+      padding: 14px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      cursor: pointer;
+    }
+    .history-body {
+      padding: 14px;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .profile-card {
+      border: 2px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface-3);
+      padding: 12px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    }
+
+    .table-wrap { overflow-x: auto; border-radius: 12px; border: 1px solid var(--border); }
+    .log-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; white-space: nowrap; }
+    .log-table th, .log-table td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--border); }
+    .log-table th:first-child, .log-table td:first-child,
+    .log-table th:nth-child(2), .log-table td:nth-child(2) { text-align: left; }
+    .log-table thead { background: var(--surface-2); font-weight: 900; font-size: 0.72rem; text-transform: uppercase; }
+
+    /* ==========================================================================
+       MODAL & TOAST
+       ========================================================================== */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.74);
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-box {
+      width: 100%; max-width: 440px; background: var(--surface);
+      border: 2px solid var(--border-strong); border-radius: var(--radius);
+      padding: 20px; box-shadow: var(--shadow);
+    }
+    .form-group { margin-bottom: 14px; }
+    .form-group label { display: block; font-size: 0.76rem; font-weight: 800; text-transform: uppercase; color: var(--text-muted); margin-bottom: 5px; }
+    .form-control {
+      width: 100%; min-height: 46px; padding: 10px 12px; border-radius: 10px;
+      border: 2px solid var(--border); background: var(--surface-3); color: var(--text);
+      font-weight: 700; font-size: 0.95rem;
+    }
+
+    .toast-container {
+      position: fixed; bottom: 14px; right: 14px; left: 14px; z-index: 120;
+      display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+      max-width: 400px; margin-left: auto;
+    }
+    .toast {
+      padding: 12px 14px; border-radius: 12px; font-weight: 800; font-size: 0.85rem;
+      box-shadow: var(--shadow); background: var(--surface-2); color: var(--text);
+      border-left: 5px solid var(--primary);
+    }
+    .toast.success { border-left-color: var(--success); }
+    .toast.warning { border-left-color: var(--warning); }
+    .toast.danger { border-left-color: var(--danger); }
+
+    .empty-state {
+      text-align: center; padding: 34px 18px; border: 2px dashed var(--border-strong);
+      border-radius: var(--radius); background: var(--surface);
     }
   </style>
 </head>
-<body class="min-h-screen bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200 selection:bg-blue-500 selection:text-white">
+<body>
+  <div class="app-container">
 
-  <!-- Hauptcontainer -->
-  <div class="max-w-7xl mx-auto px-3 sm:px-5 py-3 sm:py-5 flex flex-col gap-4">
+    <!-- =================================================================== -->
+    <!-- TOP TAB-NAVIGATION                                                  -->
+    <!-- =================================================================== -->
+    <nav class="tab-nav" aria-label="Hauptnavigation">
+      <button id="tabBtnLive" class="tab-btn active" onclick="switchTab('live')">
+        ⏱ Live &amp; Stoppuhr
+      </button>
+      <button id="tabBtnHistory" class="tab-btn" onclick="switchTab('history')">
+        📋 Historie <span id="historyBadge" class="badge-count tabular">0</span>
+      </button>
+      <button id="tabBtnProfiles" class="tab-btn" onclick="switchTab('profiles')">
+        👤 Profile &amp; Backup <span id="profilesBadge" class="badge-count tabular">0</span>
+      </button>
+    </nav>
 
-    <!-- Web-Bluetooth Hinweis-Banner (wird bei Bedarf dynamisch eingeblendet) -->
-    <div id="bleInfoBanner" class="hidden rounded-2xl border border-amber-400/60 bg-amber-50 dark:bg-amber-950/50 dark:border-amber-600/50 p-3.5 text-sm text-amber-950 dark:text-amber-100 shadow-sm">
-      <div class="flex items-start justify-between gap-3">
-        <div class="flex items-start gap-2.5">
-          <svg class="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
-          </svg>
-          <div>
-            <p class="font-bold">Web Bluetooth Hinweis</p>
-            <p id="bleInfoText" class="text-xs sm:text-sm opacity-90 mt-0.5">
-              Web Bluetooth funktioniert am zuverlässigsten, wenn diese Datei direkt in <strong>Chrome auf Android (z. B. Samsung S26 Ultra)</strong> über HTTPS geöffnet wird. Zum sofortigen Testen ohne Sensoren nutze einfach den <strong>Demo-Modus</strong>.
-            </p>
-          </div>
-        </div>
-        <button onclick="dismissBleBanner()" class="p-1.5 rounded-xl hover:bg-amber-200/60 dark:hover:bg-amber-800/50 transition" aria-label="Hinweis schließen">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
+    <!-- Web Bluetooth Hinweis -->
+    <div id="bleBanner" class="banner hidden">
+      <div>
+        <strong>Web Bluetooth Hinweis:</strong>
+        <span>Öffne die App für echte <strong>Sportstech sPulse</strong> Armbänder in <strong>Google Chrome auf Android</strong> über HTTPS. Zum Testen nutze den <strong>Demo-Modus</strong>.</span>
       </div>
+      <button class="btn btn-sm btn-outline" onclick="document.getElementById('bleBanner').classList.add('hidden')">OK</button>
     </div>
 
-    <!-- Header & Hauptsteuerung -->
-    <header class="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm p-4 sm:p-5">
-      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <!-- Logo & Zähler -->
-        <div class="flex items-center justify-between gap-3">
-          <div class="flex items-center gap-3">
-            <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-rose-500 to-orange-500 flex items-center justify-center shadow-md shadow-rose-500/20 shrink-0">
-              <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12z" />
-              </svg>
-            </div>
+    <!-- =================================================================== -->
+    <!-- TAB 1: LIVE & STOPPUHR                                              -->
+    <!-- =================================================================== -->
+    <div id="viewLive" style="display:flex; flex-direction:column; gap:14px;">
+
+      <!-- Header & Aktionen -->
+      <header class="card">
+        <div class="header-top">
+          <div class="brand">
+            <div class="brand-icon">♥</div>
             <div>
-              <h1 class="text-xl sm:text-2xl font-black tracking-tight leading-none">TrackPulse Coach</h1>
-              <div class="flex items-center gap-2 mt-1">
-                <span id="athleteCountBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 tabular-nums">
-                  0 / 10 Athleten
-                </span>
-                <span class="text-xs text-slate-500 dark:text-slate-400 font-medium hidden sm:inline">400m Bahn · BLE Live</span>
+              <h1>TrackPulse Coach</h1>
+              <div class="brand-meta">
+                <span id="sensorCountPill" class="pill tabular">0 / 10 Athleten</span>
+                <span id="unsavedPill" class="pill hidden" style="background:rgba(245,158,11,0.22); color:var(--warning);">Ungespeicherte Zeiten</span>
               </div>
             </div>
           </div>
-
-          <!-- Sonnenlicht-Modus Toggle (mobil direkt rechts im Header) -->
-          <button id="themeToggleBtn" onclick="toggleSunlightMode()" class="lg:hidden inline-flex items-center gap-1.5 px-3 py-2.5 rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 font-bold text-xs shadow-sm active:scale-95 transition" title="Sonnenlicht-Modus umschalten">
-            <span id="themeIconMobile">☀️</span>
-            <span id="themeLabelMobile">Sonne</span>
-          </button>
-        </div>
-
-        <!-- Aktions-Buttons -->
-        <div class="flex flex-wrap items-center gap-2.5">
-          <!-- Primärer BLE-Button -->
-          <button id="connectBleBtn" onclick="connectBleSensor()" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-sm shadow-md shadow-blue-600/25 transition">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 7.5l10.5 9-5.25 4.5V3l5.25 4.5-10.5 9" />
-            </svg>
-            <span>+ BLE-Sensor verbinden</span>
-          </button>
-
-          <!-- Demo-Modus Button -->
-          <button id="demoModeBtn" onclick="toggleDemoMode()" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl border-2 border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 font-bold text-sm transition">
-            <svg class="w-4 h-4 text-emerald-600 dark:text-emerald-400" fill="currentColor" viewBox="0 0 24 24">
-              <path d="M8 5v14l11-7z" />
-            </svg>
-            <span id="demoBtnLabel">Demo-Modus starten</span>
-          </button>
-
-          <!-- CSV-Export Button -->
-          <button onclick="exportCsv()" class="inline-flex items-center justify-center gap-2 px-3.5 py-3 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 font-bold text-sm transition" title="Protokoll als CSV herunterladen">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
-            </svg>
-            <span class="hidden sm:inline">CSV-Export</span>
-          </button>
-
-          <!-- Sonnenlicht-Modus Toggle (Desktop) -->
-          <button onclick="toggleSunlightMode()" class="hidden lg:inline-flex items-center gap-2 px-3.5 py-3 rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 font-bold text-sm transition" title="Hoher Kontrast für draußen">
-            <span id="themeIconDesktop">☀️</span>
-            <span id="themeLabelDesktop">Sonnenlicht</span>
-          </button>
-        </div>
-      </div>
-    </header>
-
-    <!-- Globaler Erholungspuls-Timer (60s / 120s) -->
-    <section class="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm p-4 sm:p-5">
-      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div class="flex items-center gap-3.5">
-          <div class="w-12 h-12 rounded-2xl bg-emerald-500/15 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
+          <div class="header-toggles">
+            <button id="wakeLockBtn" class="btn btn-sm btn-outline" onclick="toggleWakeLock()">📱 Display: Auto</button>
+            <button id="audioToggleBtn" class="btn btn-sm btn-outline" onclick="toggleAudio()">🔊 Ton: AN</button>
+            <button id="themeToggleBtn" class="btn btn-sm btn-outline" onclick="toggleTheme()">☀️ Sonnenlicht</button>
           </div>
+        </div>
+
+        <div class="header-actions">
+          <button class="btn btn-primary" onclick="connectBleSensor()">+ BLE-Sensor verbinden</button>
+          <button class="btn btn-success" onclick="reconnectLastSensors()">🔄 Letzte Sensoren wiederverbinden</button>
+          <button class="btn btn-outline" onclick="addManualAthlete()">+ Manueller Athlet</button>
+          <button id="demoBtn" class="btn btn-outline" onclick="toggleDemoMode()">▶ Demo starten (3× sPulse)</button>
+        </div>
+      </header>
+
+      <!-- Zentrale 400m-Stoppuhr -->
+      <section class="card stopwatch-card">
+        <div class="sw-header">
           <div>
-            <div class="flex items-center gap-2">
-              <h2 class="font-extrabold text-base sm:text-lg">Erholungspuls-Timer</h2>
-              <span id="intervalBadge" class="px-2 py-0.5 rounded-lg text-xs font-bold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                Intervall #1
-              </span>
+            <div class="sw-label">
+              <span>400m-Bahn Stoppuhr</span>
+              <span id="swStatePill" class="pill">Bereit</span>
             </div>
-            <p id="timerStatusText" class="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
-              Speichert den Endpuls aller verbundenen Athleten &amp; misst automatisch den Abfall nach 60s.
-            </p>
+            <div id="masterStopwatch" class="sw-display tabular">00:00.00</div>
+          </div>
+
+          <div class="sw-controls-grid" style="flex:1; max-width:720px;">
+            <button id="mainStartBtn" class="btn btn-success" onclick="handleMainStart()">▶ Alle starten</button>
+            <button class="btn btn-primary" onclick="splitAllRunning()">⏱ Split Alle</button>
+            <button class="btn btn-danger" onclick="finishAllRunning()">🏁 Ziel Alle</button>
+            <button class="btn btn-warning" onclick="startAllRecoveryManual()">⏸ Alle Pause</button>
+            <button class="btn btn-outline" onclick="requestResetAll()">↺ Reset</button>
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2.5">
-          <!-- Dauer-Umschalter 60s / 120s -->
-          <div class="inline-flex rounded-2xl bg-slate-200 dark:bg-slate-800 p-1">
-            <button id="dur60Btn" onclick="setRecoveryDuration(60)" class="px-3 py-2 rounded-xl text-xs font-extrabold bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition">
-              60s
-            </button>
-            <button id="dur120Btn" onclick="setRecoveryDuration(120)" class="px-3 py-2 rounded-xl text-xs font-extrabold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">
-              120s
-            </button>
+        <!-- Auto-Versatz Live-Countdown -->
+        <div id="staggerBanner" class="stagger-banner hidden">
+          <div>
+            <div style="font-size:0.78rem; font-weight:900; text-transform:uppercase;">Nächster Staffelstart:</div>
+            <div id="staggerNextName" style="font-size:1.15rem; font-weight:900;">–</div>
+          </div>
+          <div style="display:flex; align-items:center; gap:12px;">
+            <div id="staggerCountdownVal" class="stagger-countdown-num tabular">00.0 s</div>
+            <button class="btn btn-sm btn-danger" onclick="cancelStaggerQueue()">Abbrechen</button>
+          </div>
+        </div>
+
+        <!-- Einheit speichern & CSV-Export -->
+        <div class="save-session-bar" style="margin-top:12px;">
+          <input id="sessionTitleInput" class="text-input" type="text" maxlength="60" placeholder="Titel / Notiz (z. B. 4×400m Tempolauf)" />
+          <button class="btn btn-success" onclick="saveCurrentSessionToHistory()">💾 Einheit in Historie speichern</button>
+          <button class="btn btn-outline" onclick="exportCurrentCsv()">⬇ Aktuelle CSV</button>
+        </div>
+
+        <div class="sw-section">
+          <!-- Startmodus -->
+          <div>
+            <div class="config-label" style="margin-bottom:6px;">Startmodus</div>
+            <div class="mode-tabs">
+              <button id="modeMass" class="mode-tab active" onclick="setStartMode('mass')">Massenstart</button>
+              <button id="modeManual" class="mode-tab" onclick="setStartMode('manual')">Einzelstart (Manuell)</button>
+              <button id="modeStagger" class="mode-tab" onclick="setStartMode('stagger')">Auto-Versatz</button>
+            </div>
           </div>
 
-          <!-- Countdown-Anzeige -->
-          <div id="timerDisplay" class="min-w-[82px] text-center px-3.5 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 font-black text-xl tabular-nums">
-            01:00
+          <!-- Auto-Versatz Zeit -->
+          <div id="staggerConfigRow" class="config-row hidden">
+            <span class="config-label">Zeitversatz:</span>
+            <div class="chip-group">
+              <button class="chip stagger-chip" data-sec="5" onclick="setStaggerSeconds(5)">5 s</button>
+              <button class="chip stagger-chip" data-sec="10" onclick="setStaggerSeconds(10)">10 s</button>
+              <button class="chip stagger-chip" data-sec="15" onclick="setStaggerSeconds(15)">15 s</button>
+              <button class="chip stagger-chip" data-sec="20" onclick="setStaggerSeconds(20)">20 s</button>
+              <button class="chip stagger-chip" data-sec="30" onclick="setStaggerSeconds(30)">30 s</button>
+              <input id="customStaggerInput" class="num-input tabular" type="number" min="2" max="120" placeholder="Sek." onchange="applyCustomStagger()" />
+            </div>
           </div>
 
-          <!-- Start / Stop Button -->
-          <button id="recoveryActionBtn" onclick="toggleRecoveryTimer()" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-extrabold text-sm shadow-md shadow-emerald-600/25 transition">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M3 3v1.5M3 21v-6m0 0l2.77-.693a9 9 0 016.208.682l.108.054a9 9 0 006.086.71l3.114-.732a48.524 48.524 0 01-.005-10.499l-3.11.732a9 9 0 01-6.085-.711l-.108-.054a9 9 0 00-6.208-.682L3 4.5M3 15V4.5" />
-            </svg>
-            <span id="recoveryBtnLabel">Zieleinlauf / Pause starten</span>
-          </button>
+          <!-- Gesamtdistanz -->
+          <div class="config-row">
+            <span class="config-label">Gesamtdistanz:</span>
+            <div class="chip-group">
+              <button class="chip total-chip" data-m="100" onclick="setTotalDist(100)">100 m</button>
+              <button class="chip total-chip" data-m="200" onclick="setTotalDist(200)">200 m</button>
+              <button class="chip total-chip" data-m="300" onclick="setTotalDist(300)">300 m</button>
+              <button class="chip total-chip" data-m="400" onclick="setTotalDist(400)">400 m</button>
+              <button class="chip total-chip" data-m="600" onclick="setTotalDist(600)">600 m</button>
+              <button class="chip total-chip" data-m="800" onclick="setTotalDist(800)">800 m</button>
+              <button class="chip total-chip" data-m="1000" onclick="setTotalDist(1000)">1000 m</button>
+              <input id="customTotalDist" class="num-input tabular" type="number" min="50" max="10000" step="50" placeholder="m" onchange="applyCustomTotalDist()" />
+            </div>
+          </div>
+
+          <!-- Abschnitts-Intervall -->
+          <div class="config-row">
+            <span class="config-label">Zwischenzeit:</span>
+            <div class="chip-group">
+              <button class="chip split-chip" data-m="100" onclick="setSplitDist(100)">100 m</button>
+              <button class="chip split-chip" data-m="200" onclick="setSplitDist(200)">200 m</button>
+              <button class="chip split-chip" data-m="400" onclick="setSplitDist(400)">400 m</button>
+              <input id="customSplitDist" class="num-input tabular" type="number" min="20" max="2000" step="10" placeholder="m" onchange="applyCustomSplitDist()" />
+            </div>
+          </div>
+
+          <!-- Auto-Erholungstimer -->
+          <div class="toggle-row">
+            <label class="checkbox-label">
+              <input id="autoRecoveryCheck" type="checkbox" checked onchange="toggleAutoRecovery()" />
+              <span>Bei Ziel Erholungstimer starten (misst automatisch bei 60 s &amp; 120 s)</span>
+            </label>
+          </div>
         </div>
-      </div>
+      </section>
 
-      <!-- Fortschrittsbalken -->
-      <div id="timerProgressWrap" class="hidden mt-3.5 h-2.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-        <div id="timerProgressBar" class="h-full bg-emerald-500 transition-all duration-300 rounded-full" style="width: 0%"></div>
-      </div>
-    </section>
-
-    <!-- Athleten-Kachel-Grid (Pulses App Stil) -->
-    <main>
-      <!-- Leerer Zustand -->
-      <div id="emptyState" class="rounded-3xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/50 p-8 sm:p-12 text-center">
-        <div class="w-16 h-16 mx-auto rounded-3xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center mb-4">
-          <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 7.5l10.5 9-5.25 4.5V3l5.25 4.5-10.5 9" />
-          </svg>
+      <!-- Athleten-Kacheln -->
+      <main>
+        <div id="emptyState" class="empty-state">
+          <h2 style="font-size:1.15rem; font-weight:900;">Noch keine Athleten aktiv</h2>
+          <p style="color:var(--text-muted); font-size:0.9rem; margin:8px auto 16px; max-width:500px;">
+            Verbinde deine <strong>Sportstech sPulse</strong> Bänder per Bluetooth, nutze <strong>„Letzte Sensoren wiederverbinden“</strong> oder teste sofort alle Funktionen im <strong>Demo-Modus</strong>.
+          </p>
+          <div style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap;">
+            <button class="btn btn-primary" onclick="connectBleSensor()">+ BLE-Sensor verbinden</button>
+            <button class="btn btn-success" onclick="reconnectLastSensors()">🔄 Letzte Sensoren wiederverbinden</button>
+            <button class="btn btn-outline" onclick="toggleDemoMode()">▶ Demo starten</button>
+          </div>
         </div>
-        <h3 class="text-lg sm:text-xl font-extrabold">Noch keine Puls-Armbänder verbunden</h3>
-        <p class="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto mt-2">
-          Schalte deine <strong>Sportstech sPulse</strong> Armbänder nacheinander ein und tippe auf <strong>„+ BLE-Sensor verbinden“</strong> – oder teste das Layout sofort mit dem <strong>Demo-Modus</strong>.
-        </p>
-        <div class="flex flex-wrap justify-center gap-3 mt-6">
-          <button onclick="connectBleSensor()" class="px-5 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-md transition active:scale-95">
-            + BLE-Sensor verbinden
-          </button>
-          <button onclick="toggleDemoMode()" class="px-5 py-3 rounded-2xl border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold text-sm hover:bg-slate-100 dark:hover:bg-slate-700 transition active:scale-95">
-            Demo-Modus starten (3× sPulse)
-          </button>
-        </div>
-      </div>
 
-      <!-- Kachel-Grid: 1-2 Spalten mobil, 2-3 Tablet, bis 5 Desktop -->
-      <div id="athleteGrid" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 sm:gap-4">
-        <!-- Dynamisch gerenderte Athleten-Kacheln -->
-      </div>
-    </main>
-
-    <!-- Zonen-Legende (kompakt) -->
-    <div class="flex flex-wrap items-center justify-center gap-2 text-xs font-bold">
-      <span class="px-2.5 py-1 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">Z1 &lt;60%</span>
-      <span class="px-2.5 py-1 rounded-xl bg-blue-100 dark:bg-blue-900/50 text-blue-800 dark:text-blue-200">Z2 60–69%</span>
-      <span class="px-2.5 py-1 rounded-xl bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200">Z3 70–79%</span>
-      <span class="px-2.5 py-1 rounded-xl bg-orange-100 dark:bg-orange-900/50 text-orange-800 dark:text-orange-200">Z4 80–89%</span>
-      <span class="px-2.5 py-1 rounded-xl bg-rose-100 dark:bg-rose-900/50 text-rose-800 dark:text-rose-200">Z5 90–100%</span>
+        <div id="athleteGrid" class="athlete-grid hidden"></div>
+      </main>
     </div>
 
-    <!-- Intervall- & Erholungspuls-Protokoll (einklappbar) -->
-    <section class="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-      <button onclick="toggleLogPanel()" class="w-full flex items-center justify-between p-4 sm:p-5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
-        <div class="flex items-center gap-3">
-          <h2 class="font-extrabold text-base sm:text-lg">Intervall- &amp; Erholungsprotokoll</h2>
-          <span id="logCountBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 tabular-nums">
-            0 Einträge
-          </span>
+    <!-- =================================================================== -->
+    <!-- TAB 2: HISTORIE                                                     -->
+    <!-- =================================================================== -->
+    <section id="viewHistory" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
+      <div class="card">
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px;">
+          <div>
+            <h2 style="font-size:1.2rem; font-weight:900;">Trainingshistorie</h2>
+            <p style="font-size:0.84rem; color:var(--text-muted);">Lokal gespeicherte Einheiten mit allen Zwischenzeiten, Paces und Erholungspulsen.</p>
+          </div>
+          <button class="btn btn-sm btn-outline" onclick="switchTab('profiles')">💾 JSON-Backup &amp; Restore</button>
         </div>
-        <div class="flex items-center gap-2">
-          <span class="text-xs font-semibold text-slate-500 dark:text-slate-400 hidden sm:inline">Ein-/Ausklappen</span>
-          <svg id="logChevron" class="w-5 h-5 text-slate-500 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
-          </svg>
-        </div>
-      </button>
 
-      <div id="logPanelBody" class="border-t border-slate-200 dark:border-slate-800 p-4 sm:p-5">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <p class="text-xs text-slate-500 dark:text-slate-400">
-            Alle erfassten Zieleinläufe und Erholungspulse dieser Trainingseinheit.
-          </p>
-          <div class="flex items-center gap-2">
-            <button onclick="exportCsv()" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">
-              Als CSV speichern
-            </button>
-            <button id="clearLogsBtn" onclick="requestClearLogs()" class="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400 transition">
-              Protokoll leeren
-            </button>
+        <!-- Filterleiste -->
+        <div class="filter-bar">
+          <input id="historySearchInput" class="text-input" type="text" placeholder="Suche nach Athlet oder Notiz…" oninput="renderHistoryView()" />
+          <div class="chip-group">
+            <button class="chip hist-dist-chip active" data-dist="all" onclick="setHistoryDistFilter('all')">Alle</button>
+            <button class="chip hist-dist-chip" data-dist="100" onclick="setHistoryDistFilter('100')">100m</button>
+            <button class="chip hist-dist-chip" data-dist="200" onclick="setHistoryDistFilter('200')">200m</button>
+            <button class="chip hist-dist-chip" data-dist="400" onclick="setHistoryDistFilter('400')">400m</button>
+            <button class="chip hist-dist-chip" data-dist="800" onclick="setHistoryDistFilter('800')">800m</button>
+            <button class="chip hist-dist-chip" data-dist="1000" onclick="setHistoryDistFilter('1000')">1000m</button>
+            <button class="chip hist-dist-chip" data-dist="other" onclick="setHistoryDistFilter('other')">Sonstige</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="historyList" style="display:flex; flex-direction:column; gap:10px;"></div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 3: PROFILE & BACKUP                                             -->
+    <!-- =================================================================== -->
+    <section id="viewProfiles" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
+      <!-- Gespeicherte Läufer <-> Sensor Zuordnungen -->
+      <div class="card">
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px;">
+          <div>
+            <h2 style="font-size:1.2rem; font-weight:900;">Läufer ↔ Sensor-Zuordnungen</h2>
+            <p style="font-size:0.84rem; color:var(--text-muted);">Bekannte BLE-Sensoren werden anhand ihrer Geräte-ID beim erneuten Verbinden automatisch erkannt.</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-sm btn-primary" onclick="openProfileModal(null)">+ Profil anlegen</button>
+            <button class="btn btn-sm btn-success" onclick="reconnectLastSensors()">🔄 Letzte Sensoren wiederverbinden</button>
           </div>
         </div>
 
-        <div class="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
-          <table class="w-full text-left text-xs sm:text-sm">
-            <thead class="bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 uppercase text-[11px] font-extrabold">
-              <tr>
-                <th class="px-3 py-2.5">Uhrzeit</th>
-                <th class="px-3 py-2.5">Int.</th>
-                <th class="px-3 py-2.5">Athlet</th>
-                <th class="px-3 py-2.5 text-right">Endpuls</th>
-                <th class="px-3 py-2.5 text-right">60s-Puls</th>
-                <th class="px-3 py-2.5 text-right">Abfall (60s)</th>
-                <th class="px-3 py-2.5 text-right">120s-Puls</th>
-              </tr>
-            </thead>
-            <tbody id="logTableBody" class="divide-y divide-slate-200 dark:divide-slate-800 tabular-nums">
-              <tr>
-                <td colspan="7" class="px-4 py-6 text-center text-slate-500 dark:text-slate-400">
-                  Noch keine Erholungspulse erfasst. Starte nach dem Intervall oben den Erholungspuls-Timer.
-                </td>
-              </tr>
-            </tbody>
-          </table>
+        <div id="profilesList" style="display:flex; flex-direction:column; gap:10px;"></div>
+      </div>
+
+      <!-- JSON-Backup & Restore -->
+      <div class="card">
+        <h2 style="font-size:1.15rem; font-weight:900; margin-bottom:6px;">JSON-Backup &amp; Wiederherstellung</h2>
+        <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:14px;">
+          Sichere alle Athleten-Sensor-Zuordnungen, die komplette Trainingshistorie und deine Einstellungen als JSON-Datei – ideal bei Gerätewechsel oder Browser-Reset.
+        </p>
+        <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+          <button class="btn btn-primary" onclick="exportBackupJson()">⬇ Backup exportieren (JSON)</button>
+          <button class="btn btn-outline" onclick="document.getElementById('backupFileInput').click()">⬆ Backup importieren (JSON)</button>
+          <input id="backupFileInput" type="file" accept=".json,application/json" class="hidden" onchange="handleBackupFileSelected(event)" />
         </div>
       </div>
     </section>
 
   </div>
 
-  <!-- Modal: Athlet bearbeiten -->
-  <div id="editModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
-    <div class="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5 sm:p-6">
-      <div class="flex items-center justify-between mb-4">
-        <h3 class="text-lg font-extrabold">Athlet bearbeiten</h3>
-        <button onclick="closeEditModal()" class="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
-
-      <form id="editAthleteForm" onsubmit="saveAthleteEdit(event)" class="space-y-4">
-        <input type="hidden" id="editAthleteId" />
-
-        <div>
-          <label for="editName" class="block text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1">Name des Athleten</label>
-          <input id="editName" type="text" required maxlength="28" class="w-full px-3.5 py-2.5 rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500" />
+  <!-- ===================================================================== -->
+  <!-- MODAL: ATHLET / PROFIL BEARBEITEN                                     -->
+  <!-- ===================================================================== -->
+  <div id="profileModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <h3 id="profileModalTitle" style="font-size:1.15rem; font-weight:900; margin-bottom:14px;">Profil bearbeiten</h3>
+      <form onsubmit="saveProfileModal(event)">
+        <input type="hidden" id="pmProfileId" />
+        <input type="hidden" id="pmActiveAthleteId" />
+        <div class="form-group">
+          <label for="pmName">Name des Athleten</label>
+          <input id="pmName" class="form-control" type="text" required maxlength="28" placeholder="z. B. Lukas" />
         </div>
-
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label for="editBandLabel" class="block text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1">Band-Nummer</label>
-            <input id="editBandLabel" type="text" maxlength="20" placeholder="z. B. sPulse #1" class="w-full px-3.5 py-2.5 rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div class="form-group">
+            <label for="pmBand">Band-Nummer</label>
+            <input id="pmBand" class="form-control" type="text" maxlength="12" placeholder="z. B. 1" />
           </div>
-          <div>
-            <label for="editHfMax" class="block text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1">HFmax (bpm)</label>
-            <input id="editHfMax" type="number" min="120" max="230" required class="w-full px-3.5 py-2.5 rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          <div class="form-group">
+            <label for="pmHfMax">HFmax (bpm)</label>
+            <input id="pmHfMax" class="form-control tabular" type="number" min="120" max="230" required value="195" />
           </div>
         </div>
+        <div id="pmAssignExistingWrap" class="form-group hidden">
+          <label for="pmAssignExisting">Oder vorhandenem Profil (ohne Sensor) zuordnen</label>
+          <select id="pmAssignExisting" class="form-control" onchange="onSelectExistingProfileInModal()"></select>
+        </div>
+        <div id="pmDeviceInfo" style="font-size:0.78rem; color:var(--text-muted); margin-bottom:14px;"></div>
 
-        <div class="pt-2 flex items-center justify-between gap-2">
-          <button type="button" id="deleteAthleteBtn" onclick="confirmDeleteAthlete()" class="px-3.5 py-2.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/50 font-bold text-xs transition">
-            Entfernen
-          </button>
-          <div class="flex items-center gap-2">
-            <button type="button" onclick="closeEditModal()" class="px-4 py-2.5 rounded-2xl border border-slate-300 dark:border-slate-700 font-bold text-sm hover:bg-slate-100 dark:hover:bg-slate-800 transition">
-              Abbrechen
-            </button>
-            <button type="submit" class="px-5 py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-md transition">
-              Speichern
-            </button>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <button type="button" id="pmRemoveBtn" class="btn btn-sm btn-danger" onclick="removeActiveAthleteFromModal()">Aus Live entfernen</button>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn btn-sm btn-outline" onclick="closeProfileModal()">Abbrechen</button>
+            <button type="submit" class="btn btn-sm btn-primary">Speichern</button>
           </div>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- Toast-Container (ersetzt alert/confirm vollständig) -->
-  <div id="toastContainer" class="fixed bottom-4 right-4 left-4 sm:left-auto z-50 flex flex-col gap-2 pointer-events-none max-w-sm ml-auto"></div>
+  <!-- ===================================================================== -->
+  <!-- MODAL: BESTÄTIGUNG (ersetzt confirm/alert)                            -->
+  <!-- ===================================================================== -->
+  <div id="confirmModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <h3 id="cmTitle" style="font-size:1.12rem; font-weight:900; margin-bottom:8px;">Bestätigung</h3>
+      <p id="cmMessage" style="font-size:0.9rem; color:var(--text-muted); margin-bottom:18px;"></p>
+      <div id="cmButtons" style="display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px;"></div>
+    </div>
+  </div>
+
+  <!-- Toast-Container -->
+  <div id="toastContainer" class="toast-container"></div>
 
   <script>
     /**
-     * ============================================================================
-     * TrackPulse Coach – Hauptlogik
-     * Web Bluetooth (BLE) Herzfrequenz-Monitor für bis zu 10 Athleten auf der 400m-Bahn
-     * ============================================================================
+     * ==========================================================================
+     * TrackPulse Coach – Zero-Dependency Single-File Web-App
+     * - Automatische Läufer <-> Pulsgurt Zuordnung (localStorage: trackpulse_profiles_v1)
+     * - Persistente Trainingshistorie (localStorage: trackpulse_history_v1)
+     * - 400m-Stoppuhr (Massenstart, Einzelstart, Auto-Versatz), Splits, 60s/120s Erholung
+     * ==========================================================================
      */
 
     const MAX_ATHLETES = 10;
-    const STORAGE_PROFILES_KEY = 'trackpulse_profiles_v1';
-    const STORAGE_LOGS_KEY = 'trackpulse_logs_v1';
-    const STORAGE_THEME_KEY = 'trackpulse_sunlight_v1';
+    const LS_PROFILES = 'trackpulse_profiles_v1';
+    const LS_HISTORY = 'trackpulse_history_v1';
+    const LS_SETTINGS = 'trackpulse_settings_v1';
 
-    // Zentraler Anwendungszustand
     const state = {
-      athletes: [], // Aktive Athleten (BLE & Demo)
-      profiles: {}, // Persistierte Profile (Name, Band-Nummer, HFmax) nach Device-ID
-      logs: [],     // Erfasste Erholungspuls-Einträge
-      sunlightMode: false,
+      activeTab: 'live', // 'live' | 'history' | 'profiles'
+      athletes: [],      // Aktive Live-Kacheln
+      profiles: [],      // Persistente Profile [{ profileId, name, bandNumber, hfMax, deviceId, deviceName, lastSeen }]
+      history: [],       // Persistente Einheiten
+      expandedHistoryIds: new Set(),
+      historyDistFilter: 'all',
+
+      settings: {
+        theme: 'dark',
+        audioEnabled: true,
+        startMode: 'mass', // 'mass' | 'manual' | 'stagger'
+        staggerSeconds: 10,
+        totalDist: 400,
+        splitDist: 200,
+        autoRecovery: true,
+      },
+
+      master: {
+        running: false,
+        startPerf: 0,
+        accumulatedMs: 0,
+      },
+
+      staggerQueue: [],
+      hasUnsavedTimes: false,
+
+      // Demo-Modus
       demoActive: false,
       demoTickId: null,
-      demoPhaseSeconds: 0,
-      logPanelOpen: true,
-      clearLogsArmed: false,
-      deleteArmed: false,
-      recovery: {
-        active: false,
-        duration: 60, // 60 oder 120 Sekunden
-        elapsed: 0,
-        intervalNum: 1,
-        timerId: null,
-        snapshots: {}, // athleteId -> { startHr, hr60, hr120, logId }
-      },
+      demoPhase: 0,
+
+      // Hardware / Browser APIs
+      audioCtx: null,
+      wakeLock: null,
+      wakeLockDesired: false,
     };
 
-    // ============================================================================
-    // Initialisierung
-    // ============================================================================
+    // ==========================================================================
+    // INITIALISIERUNG & STORAGE
+    // ==========================================================================
     window.addEventListener('DOMContentLoaded', () => {
-      loadPersistedData();
-      applyTheme();
-      checkBleSupport();
+      loadStorage();
+      applySettingsUI();
+      checkBleBanner();
       renderAll();
+      requestAnimationFrame(animationLoop);
+
+      // Wake Lock bei Tab-Rückkehr automatisch erneuern
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && state.wakeLockDesired) {
+          acquireWakeLock(true);
+        }
+      });
     });
 
-    /** Lädt gespeicherte Profile, Logs und Theme-Einstellung aus localStorage */
-    function loadPersistedData() {
+    function loadStorage() {
       try {
-        const savedProfiles = localStorage.getItem(STORAGE_PROFILES_KEY);
-        if (savedProfiles) state.profiles = JSON.parse(savedProfiles);
-
-        const savedLogs = localStorage.getItem(STORAGE_LOGS_KEY);
-        if (savedLogs) {
-          state.logs = JSON.parse(savedLogs);
-          if (state.logs.length > 0) {
-            const maxInt = Math.max(...state.logs.map((l) => l.intervalNum || 1));
-            state.recovery.intervalNum = maxInt + 1;
-          }
+        const p = localStorage.getItem(LS_PROFILES);
+        if (p) {
+          const parsed = JSON.parse(p);
+          if (Array.isArray(parsed)) state.profiles = parsed;
         }
-
-        const savedTheme = localStorage.getItem(STORAGE_THEME_KEY);
-        state.sunlightMode = savedTheme === 'true';
+        const h = localStorage.getItem(LS_HISTORY);
+        if (h) {
+          const parsed = JSON.parse(h);
+          if (Array.isArray(parsed)) state.history = parsed;
+        }
+        const s = localStorage.getItem(LS_SETTINGS);
+        if (s) state.settings = { ...state.settings, ...JSON.parse(s) };
       } catch (err) {
-        console.warn('Fehler beim Laden aus localStorage:', err);
+        console.warn('localStorage Lesefehler:', err);
       }
     }
 
-    function saveProfiles() {
+    function safeSetItem(key, value) {
       try {
-        localStorage.setItem(STORAGE_PROFILES_KEY, JSON.stringify(state.profiles));
+        localStorage.setItem(key, JSON.stringify(value));
+        return true;
       } catch (err) {
-        console.warn('Profile konnten nicht gespeichert werden:', err);
+        showToast('Speicher voll (localStorage Quota). Bitte alte Historie-Einträge löschen oder JSON-Backup sichern.', 'danger');
+        return false;
       }
     }
 
-    function saveLogs() {
+    function saveProfiles() { return safeSetItem(LS_PROFILES, state.profiles); }
+    function saveHistory() { return safeSetItem(LS_HISTORY, state.history); }
+    function saveSettings() { return safeSetItem(LS_SETTINGS, state.settings); }
+
+    function checkBleBanner() {
+      if (!('bluetooth' in navigator) || window.self !== window.top) {
+        document.getElementById('bleBanner').classList.remove('hidden');
+      }
+    }
+
+    // ==========================================================================
+    // TAB-NAVIGATION & WAKE LOCK & AUDIO & THEME
+    // ==========================================================================
+    function switchTab(tab) {
+      state.activeTab = tab;
+      document.getElementById('viewLive').classList.toggle('hidden', tab !== 'live');
+      document.getElementById('viewHistory').classList.toggle('hidden', tab !== 'history');
+      document.getElementById('viewProfiles').classList.toggle('hidden', tab !== 'profiles');
+
+      document.getElementById('tabBtnLive').classList.toggle('active', tab === 'live');
+      document.getElementById('tabBtnHistory').classList.toggle('active', tab === 'history');
+      document.getElementById('tabBtnProfiles').classList.toggle('active', tab === 'profiles');
+
+      if (tab === 'history') renderHistoryView();
+      if (tab === 'profiles') renderProfilesView();
+    }
+
+    async function toggleWakeLock() {
+      if (!('wakeLock' in navigator)) {
+        showToast('Screen Wake Lock wird von diesem Browser nicht unterstützt.', 'warning');
+        return;
+      }
+      if (state.wakeLockDesired) {
+        state.wakeLockDesired = false;
+        if (state.wakeLock) {
+          try { await state.wakeLock.release(); } catch (_) {}
+          state.wakeLock = null;
+        }
+        updateWakeLockBtn();
+        showToast('Display-Wachhalten deaktiviert.', 'info');
+      } else {
+        state.wakeLockDesired = true;
+        await acquireWakeLock(false);
+      }
+    }
+
+    async function acquireWakeLock(silent = false) {
+      if (!('wakeLock' in navigator)) return;
       try {
-        localStorage.setItem(STORAGE_LOGS_KEY, JSON.stringify(state.logs));
+        state.wakeLock = await navigator.wakeLock.request('screen');
+        state.wakeLock.addEventListener('release', () => {
+          state.wakeLock = null;
+          updateWakeLockBtn();
+        });
+        updateWakeLockBtn();
+        if (!silent) showToast('Display bleibt am Bahnrand aktiv (Wake Lock AN).', 'success');
       } catch (err) {
-        console.warn('Protokoll konnte nicht gespeichert werden:', err);
+        state.wakeLockDesired = false;
+        updateWakeLockBtn();
+        if (!silent) showToast('Wake Lock konnte nicht aktiviert werden.', 'warning');
       }
     }
 
-    /** Prüft Web Bluetooth Verfügbarkeit & zeigt ggf. hilfreichen Hinweis */
-    function checkBleSupport() {
-      const banner = document.getElementById('bleInfoBanner');
-      const textEl = document.getElementById('bleInfoText');
-      const inIframe = window.self !== window.top;
+    function updateWakeLockBtn() {
+      const btn = document.getElementById('wakeLockBtn');
+      const active = Boolean(state.wakeLock);
+      btn.textContent = active ? '📱 Display: WACH' : '📱 Display: Auto';
+      btn.classList.toggle('active', active);
+    }
 
-      if (!('bluetooth' in navigator)) {
-        banner.classList.remove('hidden');
-        textEl.innerHTML =
-          'Dein aktueller Browser unterstützt kein <strong>Web Bluetooth</strong>. Öffne diese App direkt in <strong>Chrome auf Android (Samsung S26 Ultra)</strong> über HTTPS, um deine Sportstech sPulse Armbänder zu koppeln. Zum sofortigen Testen nutze einfach den <strong>Demo-Modus</strong>.';
-      } else if (inIframe) {
-        banner.classList.remove('hidden');
-        textEl.innerHTML =
-          'Hinweis: In einer eingebetteten Vorschau blockieren Browser oft <strong>Web Bluetooth</strong>. Lade die Datei herunter oder öffne sie direkt in <strong>Chrome auf deinem Samsung S26 Ultra</strong> über HTTPS. Hier in der Vorschau kannst du alle Funktionen direkt im <strong>Demo-Modus</strong> testen.';
+    function ensureAudioCtx() {
+      if (!state.audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) state.audioCtx = new Ctx();
+      }
+      if (state.audioCtx && state.audioCtx.state === 'suspended') {
+        state.audioCtx.resume().catch(() => {});
       }
     }
 
-    function dismissBleBanner() {
-      document.getElementById('bleInfoBanner').classList.add('hidden');
-    }
-
-    // ============================================================================
-    // Sonnenlicht-Modus (High-Contrast Light vs. Dark)
-    // ============================================================================
-    function toggleSunlightMode() {
-      state.sunlightMode = !state.sunlightMode;
+    function playBeep(freq = 880, durationMs = 120, volume = 0.25) {
+      if (!state.settings.audioEnabled) return;
       try {
-        localStorage.setItem(STORAGE_THEME_KEY, String(state.sunlightMode));
+        ensureAudioCtx();
+        if (!state.audioCtx) return;
+        const osc = state.audioCtx.createOscillator();
+        const gain = state.audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(volume, state.audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, state.audioCtx.currentTime + durationMs / 1000);
+        osc.connect(gain);
+        gain.connect(state.audioCtx.destination);
+        osc.start();
+        osc.stop(state.audioCtx.currentTime + durationMs / 1000);
       } catch (_) {}
-      applyTheme();
+    }
+
+    function toggleAudio() {
+      state.settings.audioEnabled = !state.settings.audioEnabled;
+      saveSettings();
+      applySettingsUI();
+      if (state.settings.audioEnabled) playBeep(880, 90);
+    }
+
+    function toggleTheme() {
+      state.settings.theme = state.settings.theme === 'dark' ? 'sunlight' : 'dark';
+      saveSettings();
+      applySettingsUI();
       renderGrid();
     }
 
-    function applyTheme() {
-      const html = document.documentElement;
-      if (state.sunlightMode) {
-        html.classList.remove('dark');
-        document.getElementById('themeIconMobile').textContent = '🌙';
-        document.getElementById('themeLabelMobile').textContent = 'Dunkel';
-        document.getElementById('themeIconDesktop').textContent = '🌙';
-        document.getElementById('themeLabelDesktop').textContent = 'Dunkelmodus';
-      } else {
-        html.classList.add('dark');
-        document.getElementById('themeIconMobile').textContent = '☀️';
-        document.getElementById('themeLabelMobile').textContent = 'Sonne';
-        document.getElementById('themeIconDesktop').textContent = '☀️';
-        document.getElementById('themeLabelDesktop').textContent = 'Sonnenlicht';
+    // ==========================================================================
+    // EINSTELLUNGEN & STARTMODI
+    // ==========================================================================
+    function setStartMode(mode) {
+      state.settings.startMode = mode;
+      saveSettings();
+      applySettingsUI();
+    }
+
+    function setStaggerSeconds(sec) {
+      state.settings.staggerSeconds = sec;
+      document.getElementById('customStaggerInput').value = '';
+      saveSettings();
+      applySettingsUI();
+    }
+
+    function applyCustomStagger() {
+      const v = parseInt(document.getElementById('customStaggerInput').value, 10);
+      if (v >= 2 && v <= 120) {
+        state.settings.staggerSeconds = v;
+        saveSettings();
+        applySettingsUI();
       }
     }
 
-    // ============================================================================
-    // Web Bluetooth API (Sportstech sPulse & Standard BLE HR Sensoren)
-    // ============================================================================
+    function setTotalDist(m) {
+      state.settings.totalDist = m;
+      document.getElementById('customTotalDist').value = '';
+      saveSettings();
+      applySettingsUI();
+      renderGrid();
+    }
+
+    function applyCustomTotalDist() {
+      const v = parseInt(document.getElementById('customTotalDist').value, 10);
+      if (v >= 50 && v <= 10000) {
+        state.settings.totalDist = v;
+        saveSettings();
+        applySettingsUI();
+        renderGrid();
+      }
+    }
+
+    function setSplitDist(m) {
+      state.settings.splitDist = m;
+      document.getElementById('customSplitDist').value = '';
+      saveSettings();
+      applySettingsUI();
+      renderGrid();
+    }
+
+    function applyCustomSplitDist() {
+      const v = parseInt(document.getElementById('customSplitDist').value, 10);
+      if (v >= 20 && v <= 2000) {
+        state.settings.splitDist = v;
+        saveSettings();
+        applySettingsUI();
+        renderGrid();
+      }
+    }
+
+    function toggleAutoRecovery() {
+      state.settings.autoRecovery = document.getElementById('autoRecoveryCheck').checked;
+      saveSettings();
+    }
+
+    function applySettingsUI() {
+      document.documentElement.setAttribute('data-theme', state.settings.theme);
+      document.getElementById('themeToggleBtn').textContent = state.settings.theme === 'dark' ? '☀️ Sonnenlicht' : '🌙 Dunkelmodus';
+      document.getElementById('audioToggleBtn').textContent = state.settings.audioEnabled ? '🔊 Ton: AN' : '🔇 Ton: AUS';
+
+      ['mass', 'manual', 'stagger'].forEach((m) => {
+        const el = document.getElementById('mode' + m.charAt(0).toUpperCase() + m.slice(1));
+        el.classList.toggle('active', state.settings.startMode === m);
+      });
+      document.getElementById('staggerConfigRow').classList.toggle('hidden', state.settings.startMode !== 'stagger');
+
+      const mainBtn = document.getElementById('mainStartBtn');
+      if (state.settings.startMode === 'mass') mainBtn.textContent = '▶ Alle starten';
+      else if (state.settings.startMode === 'manual') mainBtn.textContent = '▶ Hauptuhr starten';
+      else mainBtn.textContent = `▶ Versetzt (+${state.settings.staggerSeconds}s)`;
+
+      document.querySelectorAll('.stagger-chip').forEach((c) => c.classList.toggle('active', parseInt(c.dataset.sec, 10) === state.settings.staggerSeconds));
+      document.querySelectorAll('.total-chip').forEach((c) => c.classList.toggle('active', parseInt(c.dataset.m, 10) === state.settings.totalDist));
+      document.querySelectorAll('.split-chip').forEach((c) => c.classList.toggle('active', parseInt(c.dataset.m, 10) === state.settings.splitDist));
+      document.getElementById('autoRecoveryCheck').checked = state.settings.autoRecovery;
+    }
+
+    // ==========================================================================
+    // FORMATIERUNG & BERECHNUNGEN
+    // ==========================================================================
+    function formatTime(ms) {
+      if (ms === null || ms === undefined || ms < 0) return '--:--.--';
+      const centis = Math.floor(ms / 10) % 100;
+      const totalSecs = Math.floor(ms / 1000);
+      const secs = totalSecs % 60;
+      const mins = Math.floor(totalSecs / 60);
+      return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(centis).padStart(2, '0')}`;
+    }
+
+    function formatOffset(ms) {
+      if (!ms || ms < 50) return '+00:00.0';
+      const tenths = Math.floor(ms / 100) % 10;
+      const totalSecs = Math.floor(ms / 1000);
+      const secs = totalSecs % 60;
+      const mins = Math.floor(totalSecs / 60);
+      return `+${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
+    }
+
+    function formatPace(secPerKm) {
+      if (!isFinite(secPerKm) || secPerKm <= 0) return '--:--';
+      const rounded = Math.round(secPerKm);
+      return `${Math.floor(rounded / 60)}:${String(rounded % 60).padStart(2, '0')}`;
+    }
+
+    function format400(msFor400) {
+      if (!isFinite(msFor400) || msFor400 <= 0) return '--.-s';
+      const sec = msFor400 / 1000;
+      if (sec < 60) return `${sec.toFixed(1)}s`;
+      const m = Math.floor(sec / 60);
+      const s = (sec % 60).toFixed(1).padStart(4, '0');
+      return `${m}:${s}`;
+    }
+
+    function calcMetrics(distM, timeMs) {
+      const secs = Math.max(0.01, timeMs / 1000);
+      const speedMs = distM / secs;
+      const speedKmh = speedMs * 3.6;
+      const paceSecPerKm = (secs / distM) * 1000;
+      const proj400Ms = (timeMs / distM) * 400;
+      return {
+        paceMinKm: formatPace(paceSecPerKm),
+        speedMs: Number(speedMs.toFixed(2)),
+        speedKmh: Number(speedKmh.toFixed(1)),
+        proj400Ms: Math.round(proj400Ms),
+      };
+    }
+
+    function formatDateTimeDe(iso) {
+      try {
+        return new Date(iso).toLocaleString('de-DE', {
+          day: '2-digit', month: '2-digit', year: 'numeric',
+          hour: '2-digit', minute: '2-digit',
+        });
+      } catch (_) { return iso; }
+    }
+
+    function startModeLabel(mode, staggerSec) {
+      if (mode === 'mass') return 'Massenstart';
+      if (mode === 'manual') return 'Einzelstart';
+      return `Auto-Versatz (+${staggerSec || 10}s)`;
+    }
+
+    function shortDeviceId(id) {
+      if (!id) return '–';
+      return id.length > 14 ? `${id.slice(0, 6)}…${id.slice(-5)}` : id;
+    }
+
+    function uid(prefix = 'id') {
+      return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    }
+
+    // ==========================================================================
+    // PROFIL-VERWALTUNG (BLE-PERSISTENZ: Läufer <-> Pulsgurt)
+    // ==========================================================================
+    function findProfileByDevice(deviceId, deviceName) {
+      if (deviceId) {
+        const exact = state.profiles.find((p) => p.deviceId === deviceId);
+        if (exact) return { profile: exact, matchType: 'id' };
+      }
+      if (deviceName) {
+        const byName = state.profiles.find((p) => !p.deviceId && p.deviceName && p.deviceName === deviceName);
+        if (byName) return { profile: byName, matchType: 'name' };
+      }
+      return null;
+    }
+
+    function upsertProfile({ profileId, name, bandNumber, hfMax, deviceId, deviceName }) {
+      let profile = profileId ? state.profiles.find((p) => p.profileId === profileId) : null;
+      const nowIso = new Date().toISOString();
+
+      // Falls deviceId schon einem anderen Profil gehört, dort lösen
+      if (deviceId) {
+        state.profiles.forEach((p) => {
+          if (p.profileId !== profileId && p.deviceId === deviceId) {
+            p.deviceId = null;
+          }
+        });
+      }
+
+      if (profile) {
+        profile.name = name ?? profile.name;
+        profile.bandNumber = bandNumber ?? profile.bandNumber;
+        profile.hfMax = hfMax ?? profile.hfMax;
+        if (deviceId !== undefined) profile.deviceId = deviceId;
+        if (deviceName !== undefined) profile.deviceName = deviceName;
+        profile.lastSeen = nowIso;
+      } else {
+        profile = {
+          profileId: uid('prof'),
+          name: name || `Läufer ${state.profiles.length + 1}`,
+          bandNumber: bandNumber || String(state.profiles.length + 1),
+          hfMax: hfMax || 195,
+          deviceId: deviceId || null,
+          deviceName: deviceName || '',
+          lastSeen: nowIso,
+        };
+        state.profiles.push(profile);
+      }
+
+      saveProfiles();
+      updateBadges();
+      return profile;
+    }
+
+    function createLiveAthleteFromProfile(profile, sensorType, device = null) {
+      return {
+        id: profile.profileId,
+        profileId: profile.profileId,
+        name: profile.name,
+        bandNumber: profile.bandNumber,
+        hfMax: profile.hfMax,
+        deviceId: profile.deviceId || null,
+        deviceName: profile.deviceName || (device?.name || ''),
+        sensorType, // 'ble' | 'demo' | 'manual'
+        status: sensorType === 'manual' ? 'manual' : 'reconnecting',
+        hr: null,
+        lastHr: null,
+        lastHrTs: 0,
+        battery: null,
+        history: [],
+        device,
+        reconnectTimer: null,
+        // Laufzustand
+        runState: 'ready', // 'ready' | 'queued' | 'running' | 'finished'
+        startPerf: 0,
+        startOffsetMs: 0,
+        finishMs: null,
+        finishMetrics: null,
+        finishHr: null,
+        splits: [],
+        // Erholungspuls (misst automatisch 60s und 120s)
+        recovery: null,
+      };
+    }
+
+    // ==========================================================================
+    // WEB BLUETOOTH (CONNECT, AUTO-ZUORDNUNG & LETZTE SENSOREN WIEDERVERBINDEN)
+    // ==========================================================================
     async function connectBleSensor() {
       if (state.athletes.length >= MAX_ATHLETES) {
         showToast(`Maximal ${MAX_ATHLETES} Athleten gleichzeitig möglich.`, 'warning');
         return;
       }
-
       if (!('bluetooth' in navigator)) {
-        document.getElementById('bleInfoBanner').classList.remove('hidden');
-        showToast('Web Bluetooth ist in diesem Browser nicht verfügbar. Nutze den Demo-Modus.', 'error');
+        document.getElementById('bleBanner').classList.remove('hidden');
+        showToast('Web Bluetooth hier nicht verfügbar. Nutze Chrome auf Android oder den Demo-Modus.', 'danger');
         return;
       }
 
       try {
-        // Standard BLE Heart Rate Service (0x180D) + optional Battery Service (0x180F)
         const device = await navigator.bluetooth.requestDevice({
           filters: [{ services: ['heart_rate'] }],
           optionalServices: ['battery_service'],
         });
-
-        // Prüfen, ob Sensor bereits in der Liste ist
-        const existing = state.athletes.find((a) => a.id === device.id);
-        if (existing) {
-          showToast(`${existing.name} ist bereits verbunden – stelle Verbindung wieder her...`, 'info');
-          existing.device = device;
-          await attachAndSubscribeBle(existing);
-          return;
-        }
-
-        const nextNum = state.athletes.length + 1;
-        const saved = state.profiles[device.id];
-
-        const athlete = {
-          id: device.id,
-          name: saved?.name || `Läufer ${nextNum}`,
-          bandLabel: saved?.bandLabel || device.name || `sPulse #${nextNum}`,
-          hfMax: saved?.hfMax || 195,
-          isDemo: false,
-          status: 'reconnecting',
-          hr: null,
-          lastHr: null,
-          battery: null,
-          history: [],
-          device,
-          reconnectTimer: null,
-          recovery: null,
-        };
-
-        // Profil direkt sichern
-        state.profiles[athlete.id] = {
-          name: athlete.name,
-          bandLabel: athlete.bandLabel,
-          hfMax: athlete.hfMax,
-        };
-        saveProfiles();
-
-        state.athletes.push(athlete);
-        renderAll();
-
-        // 400m-Bahn Auto-Reconnect Listener bei Verbindungsabbruch
-        device.addEventListener('gattserverdisconnected', () => handleBleDisconnected(athlete));
-
-        await attachAndSubscribeBle(athlete);
-        showToast(`${athlete.name} (${athlete.bandLabel}) erfolgreich verbunden!`, 'success');
+        await attachBleDevice(device, true);
       } catch (err) {
-        if (err && err.name === 'NotFoundError') {
-          // Benutzer hat Dialog abgebrochen
-          return;
-        }
-        console.error('BLE Verbindungsfehler:', err);
-        showToast(`Bluetooth-Verbindung fehlgeschlagen: ${err.message || 'Unbekannter Fehler'}`, 'error');
+        if (err && err.name === 'NotFoundError') return;
+        showToast(`Bluetooth-Fehler: ${err.message || 'Abbruch'}`, 'danger');
       }
     }
 
-    /** Verbindet GATT-Server, abonniert 0x2A37 (Heart Rate Measurement) und liest optional Akku */
-    async function attachAndSubscribeBle(athlete) {
+    async function attachBleDevice(device, showAutoToast = true) {
+      const devId = device.id;
+      const devName = device.name || 'BLE-Sensor';
+
+      // 1. Prüfen ob bereits in Live-Kacheln aktiv
+      let athlete = state.athletes.find((a) => a.deviceId === devId);
+      if (athlete) {
+        athlete.device = device;
+        athlete.deviceName = devName;
+        await subscribeBle(athlete);
+        if (showAutoToast) showToast(`${athlete.name} (Band #${athlete.bandNumber}) wiederverbunden.`, 'success');
+        return athlete;
+      }
+
+      // 2. Gespeichertes Profil anhand device.id (oder device.name) suchen
+      const found = findProfileByDevice(devId, devName);
+      let profile;
+      if (found) {
+        profile = found.profile;
+        profile.deviceId = devId;
+        profile.deviceName = devName;
+        profile.lastSeen = new Date().toISOString();
+        saveProfiles();
+
+        // Falls Profil schon als manuelle Kachel in Live ist -> upgraden
+        athlete = state.athletes.find((a) => a.profileId === profile.profileId);
+        if (athlete) {
+          athlete.sensorType = 'ble';
+          athlete.device = device;
+          athlete.deviceId = devId;
+          athlete.deviceName = devName;
+        } else {
+          if (state.athletes.length >= MAX_ATHLETES) {
+            showToast(`Maximal ${MAX_ATHLETES} Athleten erreicht.`, 'warning');
+            return null;
+          }
+          athlete = createLiveAthleteFromProfile(profile, 'ble', device);
+          state.athletes.push(athlete);
+        }
+
+        if (showAutoToast) {
+          showToast(`${devName} (#${profile.bandNumber}) automatisch ${profile.name} zugeordnet!`, 'success');
+        }
+      } else {
+        // 3. Neuer Sensor -> neues Profil anlegen
+        if (state.athletes.length >= MAX_ATHLETES) {
+          showToast(`Maximal ${MAX_ATHLETES} Athleten erreicht.`, 'warning');
+          return null;
+        }
+        const nextNum = state.profiles.length + 1;
+        profile = upsertProfile({
+          name: `Läufer ${nextNum}`,
+          bandNumber: String(nextNum),
+          hfMax: 195,
+          deviceId: devId,
+          deviceName: devName,
+        });
+        athlete = createLiveAthleteFromProfile(profile, 'ble', device);
+        state.athletes.push(athlete);
+        if (showAutoToast) {
+          showToast(`Neuer Sensor ${devName} verbunden – über ✎ Namen/Profil anpassen.`, 'info');
+        }
+      }
+
+      if (!device._tpListenerAdded) {
+        device.addEventListener('gattserverdisconnected', () => handleBleDisconnect(athlete));
+        device._tpListenerAdded = true;
+      }
+
+      renderAll();
+      await subscribeBle(athlete);
+      return athlete;
+    }
+
+    async function reconnectLastSensors() {
+      if (!('bluetooth' in navigator)) {
+        document.getElementById('bleBanner').classList.remove('hidden');
+        showToast('Web Bluetooth wird in diesem Browser nicht unterstützt.', 'warning');
+        return;
+      }
+
+      const knownDeviceIds = new Set(state.profiles.filter((p) => p.deviceId).map((p) => p.deviceId));
+      if (knownDeviceIds.size === 0) {
+        showToast('Noch keine bekannten Sensoren gespeichert. Öffne BLE-Auswahldialog…', 'info');
+        return connectBleSensor();
+      }
+
+      // Prüfen ob navigator.bluetooth.getDevices() unterstützt wird
+      if (typeof navigator.bluetooth.getDevices !== 'function') {
+        showToast('Direktes Wiederverbinden hier eingeschränkt – bitte Sensor im Dialog wählen (Auto-Zuordnung aktiv).', 'info');
+        return connectBleSensor();
+      }
+
+      try {
+        const permittedDevices = await navigator.bluetooth.getDevices();
+        const matching = permittedDevices.filter((d) => knownDeviceIds.has(d.id));
+
+        if (matching.length === 0) {
+          showToast('Keine freigegebenen Bänder im Browser-Cache gefunden – öffne Auswahldialog…', 'info');
+          return connectBleSensor();
+        }
+
+        showToast(`Versuche ${matching.length} bekannte(n) Sensor(en) wiederzuverbinden…`, 'info');
+        let connectedCount = 0;
+
+        for (const dev of matching) {
+          try {
+            // Optionales watchAdvertisements mit kurzem Timeout, falls Gerät noch nicht wach
+            if (!dev.gatt.connected && typeof dev.watchAdvertisements === 'function') {
+              const ac = new AbortController();
+              const advPromise = new Promise((resolve) => {
+                const onAdv = () => { dev.removeEventListener('advertisementreceived', onAdv); ac.abort(); resolve(true); };
+                dev.addEventListener('advertisementreceived', onAdv);
+                setTimeout(() => { dev.removeEventListener('advertisementreceived', onAdv); ac.abort(); resolve(false); }, 2500);
+              });
+              dev.watchAdvertisements({ signal: ac.signal }).catch(() => {});
+              await advPromise;
+            }
+
+            const ath = await attachBleDevice(dev, false);
+            if (ath && ath.status === 'connected') connectedCount++;
+          } catch (_) {
+            // Einzelner Sensor außer Reichweite -> ignoriert, Reconnect läuft im Hintergrund
+          }
+        }
+
+        if (connectedCount > 0) {
+          showToast(`${connectedCount} bekannte(r) Sensor(en) automatisch wiederverbunden!`, 'success');
+        } else {
+          showToast('Kein gespeichertes Band direkt erreichbar – öffne Auswahldialog…', 'warning');
+          await connectBleSensor();
+        }
+      } catch (err) {
+        showToast('Direkt-Reconnect nicht möglich – öffne BLE-Auswahldialog…', 'warning');
+        await connectBleSensor();
+      }
+    }
+
+    async function subscribeBle(athlete) {
       if (!athlete.device) return;
       try {
         const server = await athlete.device.gatt.connect();
-        const hrService = await server.getPrimaryService('heart_rate');
-        const hrChar = await hrService.getCharacteristic('heart_rate_measurement');
+        const service = await server.getPrimaryService('heart_rate');
+        const char = await service.getCharacteristic('heart_rate_measurement');
 
-        // Doppelte Listener vermeiden
-        if (athlete._hrHandler) {
-          hrChar.removeEventListener('characteristicvaluechanged', athlete._hrHandler);
-        }
-
-        athlete._hrHandler = (event) => {
-          const bpm = parseHeartRateMeasurement(event.target.value);
-          if (bpm > 0 && bpm < 250) {
-            recordHeartRate(athlete, bpm);
-          }
+        if (athlete._hrHandler) char.removeEventListener('characteristicvaluechanged', athlete._hrHandler);
+        athlete._hrHandler = (ev) => {
+          const dv = ev.target.value;
+          const flags = dv.getUint8(0);
+          const bpm = (flags & 0x01) !== 0 ? dv.getUint16(1, true) : dv.getUint8(1);
+          if (bpm > 0 && bpm < 250) recordHr(athlete, bpm);
         };
+        await char.startNotifications();
+        char.addEventListener('characteristicvaluechanged', athlete._hrHandler);
 
-        await hrChar.startNotifications();
-        hrChar.addEventListener('characteristicvaluechanged', athlete._hrHandler);
-
-        // Optional: Batteriestand auslesen (0x180F / 0x2A19)
         try {
-          const battService = await server.getPrimaryService('battery_service');
-          const battChar = await battService.getCharacteristic('battery_level');
-          const battVal = await battChar.readValue();
-          athlete.battery = battVal.getUint8(0);
-        } catch (_) {
-          // Viele Sensoren senden keinen Battery Service – unkritisch
-        }
+          const bs = await server.getPrimaryService('battery_service');
+          const bc = await bs.getCharacteristic('battery_level');
+          athlete.battery = (await bc.readValue()).getUint8(0);
+        } catch (_) {}
 
-        // Reconnect-Intervall stoppen, falls aktiv
-        stopReconnectLoop(athlete);
+        stopReconnect(athlete);
         athlete.status = 'connected';
         renderTile(athlete);
-      } catch (err) {
-        console.warn(`GATT-Verbindung für ${athlete.name} fehlgeschlagen:`, err);
+      } catch (_) {
         athlete.status = 'reconnecting';
         renderTile(athlete);
-        startReconnectLoop(athlete);
+        startReconnect(athlete);
       }
     }
 
-    /**
-     * Parst die BLE Heart Rate Measurement Characteristic (0x2A37)
-     * Unterstützt sowohl 8-Bit (UINT8) als auch 16-Bit (UINT16) Formate gemäß Bluetooth-Spec.
-     */
-    function parseHeartRateMeasurement(dataView) {
-      const flags = dataView.getUint8(0);
-      const is16Bit = (flags & 0x01) !== 0;
-      if (is16Bit) {
-        return dataView.getUint16(1, true);
-      }
-      return dataView.getUint8(1);
-    }
-
-    /** Wird ausgelöst, wenn der Athlet z. B. auf der Gegengeraden außer Reichweite läuft */
-    function handleBleDisconnected(athlete) {
-      // Prüfen, ob Athlet noch in der Liste existiert
+    function handleBleDisconnect(athlete) {
       if (!state.athletes.some((a) => a.id === athlete.id)) return;
       athlete.status = 'reconnecting';
-      athlete.hr = null; // Letzter Wert bleibt in athlete.lastHr erhalten
+      athlete.hr = null;
       renderTile(athlete);
-      startReconnectLoop(athlete);
+      startReconnect(athlete);
     }
 
-    /** Versucht alle 3 Sekunden automatisch, den Sensor wieder zu verbinden */
-    function startReconnectLoop(athlete) {
-      if (athlete.isDemo || athlete.reconnectTimer) return;
+    function startReconnect(athlete) {
+      if (athlete.sensorType !== 'ble' || athlete.reconnectTimer) return;
       athlete.reconnectTimer = setInterval(async () => {
         if (!state.athletes.some((a) => a.id === athlete.id)) {
-          stopReconnectLoop(athlete);
+          stopReconnect(athlete);
           return;
         }
-        if (athlete.device && athlete.device.gatt && !athlete.device.gatt.connected) {
-          try {
-            await attachAndSubscribeBle(athlete);
-            if (athlete.status === 'connected') {
-              showToast(`${athlete.name} wieder in Reichweite!`, 'success');
-            }
-          } catch (_) {
-            // Weiterhin außer Reichweite – nächster Versuch in 3s
-          }
+        if (athlete.device?.gatt && !athlete.device.gatt.connected) {
+          try { await subscribeBle(athlete); } catch (_) {}
         }
       }, 3000);
     }
 
-    function stopReconnectLoop(athlete) {
+    function stopReconnect(athlete) {
       if (athlete.reconnectTimer) {
         clearInterval(athlete.reconnectTimer);
         athlete.reconnectTimer = null;
       }
     }
 
-    /** Manueller Reconnect-Button auf getrennten/suchenden Kacheln */
-    async function manualReconnect(athleteId) {
-      const athlete = state.athletes.find((a) => a.id === athleteId);
-      if (!athlete) return;
-
-      if (athlete.isDemo) {
-        athlete.status = 'connected';
-        recordHeartRate(athlete, athlete.lastHr || 155);
-        showToast(`${athlete.name} (Demo) wieder verbunden.`, 'success');
+    // ==========================================================================
+    // MANUELLER ATHLET & DEMO-MODUS (3× Sportstech sPulse inkl. Profil-Persistenz)
+    // ==========================================================================
+    function addManualAthlete() {
+      if (state.athletes.length >= MAX_ATHLETES) {
+        showToast(`Maximal ${MAX_ATHLETES} Athleten möglich.`, 'warning');
         return;
       }
-
-      athlete.status = 'reconnecting';
-      renderTile(athlete);
-      await attachAndSubscribeBle(athlete);
+      const nextNum = state.profiles.length + 1;
+      const profile = upsertProfile({
+        name: `Läufer ${nextNum}`,
+        bandNumber: '–',
+        hfMax: 195,
+        deviceId: null,
+        deviceName: '',
+      });
+      const ath = createLiveAthleteFromProfile(profile, 'manual');
+      state.athletes.push(ath);
+      renderAll();
+      showToast(`${ath.name} (ohne Sensor) hinzugefügt.`, 'info');
     }
 
-    // ============================================================================
-    // Herzfrequenz-Verarbeitung & Zonen-Berechnung
-    // ============================================================================
-    function recordHeartRate(athlete, bpm) {
-      const now = Date.now();
-      athlete.hr = Math.round(bpm);
-      athlete.lastHr = athlete.hr;
-      athlete.status = 'connected';
-
-      athlete.history.push({ t: now, hr: athlete.hr });
-      // Nur die letzten 60 Sekunden behalten
-      const cutoff = now - 60000;
-      while (athlete.history.length > 0 && athlete.history[0].t < cutoff) {
-        athlete.history.shift();
-      }
-
-      renderTile(athlete);
-    }
-
-    /** Berechnet Zone 1–5 und passende High-Contrast-Farben */
-    function getZoneInfo(bpm, hfMax) {
-      if (!bpm || !hfMax) {
-        return {
-          zone: 0,
-          pct: 0,
-          label: '–',
-          cardClass: 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100',
-          badgeClass: 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300',
-          stroke: '#94a3b8',
-        };
-      }
-
-      const pct = Math.min(115, Math.round((bpm / hfMax) * 100));
-
-      if (pct < 60) {
-        return {
-          zone: 1,
-          pct,
-          label: 'Z1',
-          cardClass: 'bg-slate-100 dark:bg-slate-800/90 border-slate-400 dark:border-slate-600 text-slate-900 dark:text-slate-100',
-          badgeClass: 'bg-slate-700 text-white',
-          stroke: state.sunlightMode ? '#475569' : '#cbd5e1',
-        };
-      }
-      if (pct < 70) {
-        return {
-          zone: 2,
-          pct,
-          label: 'Z2',
-          cardClass: 'bg-blue-50 dark:bg-blue-950/75 border-blue-500 text-blue-950 dark:text-blue-50',
-          badgeClass: 'bg-blue-600 text-white',
-          stroke: state.sunlightMode ? '#2563eb' : '#60a5fa',
-        };
-      }
-      if (pct < 80) {
-        return {
-          zone: 3,
-          pct,
-          label: 'Z3',
-          cardClass: 'bg-emerald-50 dark:bg-emerald-950/75 border-emerald-500 text-emerald-950 dark:text-emerald-50',
-          badgeClass: 'bg-emerald-600 text-white',
-          stroke: state.sunlightMode ? '#059669' : '#34d399',
-        };
-      }
-      if (pct < 90) {
-        return {
-          zone: 4,
-          pct,
-          label: 'Z4',
-          cardClass: 'bg-orange-50 dark:bg-orange-950/75 border-orange-500 text-orange-950 dark:text-orange-50',
-          badgeClass: 'bg-orange-500 text-white',
-          stroke: state.sunlightMode ? '#ea580c' : '#fb923c',
-        };
-      }
-      return {
-        zone: 5,
-        pct,
-        label: 'Z5',
-        cardClass: 'bg-rose-50 dark:bg-rose-950/80 border-rose-500 text-rose-950 dark:text-rose-50',
-        badgeClass: 'bg-rose-600 text-white',
-        stroke: state.sunlightMode ? '#e11d48' : '#fb7185',
-      };
-    }
-
-    // ============================================================================
-    // Demo-Modus (3× Sportstech sPulse auf der 400m-Bahn inkl. Gegengerade-Drop)
-    // ============================================================================
     function toggleDemoMode() {
       if (state.demoActive) {
-        stopDemoMode();
-      } else {
-        startDemoMode();
-      }
-    }
-
-    function startDemoMode() {
-      const availableSlots = MAX_ATHLETES - state.athletes.length;
-      if (availableSlots < 1) {
-        showToast('Alle 10 Plätze sind bereits belegt.', 'warning');
+        clearInterval(state.demoTickId);
+        state.demoTickId = null;
+        state.athletes = state.athletes.filter((a) => a.sensorType !== 'demo');
+        state.demoActive = false;
+        document.getElementById('demoBtn').textContent = '▶ Demo starten (3× sPulse)';
+        renderAll();
         return;
       }
 
-      const demoTemplates = [
-        { id: 'demo-spulse-1', name: 'Lukas', bandLabel: 'sPulse #1', hfMax: 198, baseHr: 162, battery: 92 },
-        { id: 'demo-spulse-2', name: 'Mia', bandLabel: 'sPulse #2', hfMax: 194, baseHr: 168, battery: 84 },
-        { id: 'demo-spulse-3', name: 'Jonas', bandLabel: 'sPulse #3', hfMax: 202, baseHr: 156, battery: 77 },
+      const demoSpecs = [
+        { devId: 'demo-spulse-01', devName: 'sPulse-01', name: 'Lukas', bandNumber: '1', hfMax: 198, base: 146, batt: 94 },
+        { devId: 'demo-spulse-02', devName: 'sPulse-02', name: 'Mia', bandNumber: '2', hfMax: 194, base: 152, batt: 87 },
+        { devId: 'demo-spulse-03', devName: 'sPulse-03', name: 'Jonas', bandNumber: '3', hfMax: 202, base: 141, batt: 81 },
       ];
 
-      const toAdd = demoTemplates.slice(0, availableSlots);
       const now = Date.now();
+      let autoMatchedCount = 0;
 
-      toAdd.forEach((tpl) => {
-        if (state.athletes.some((a) => a.id === tpl.id)) return;
-        const saved = state.profiles[tpl.id];
-        const history = [];
-        // 15 Sekunden Vorlauf für sofort sichtbare Sparkline
-        for (let i = 15; i >= 1; i--) {
-          history.push({
-            t: now - i * 1000,
-            hr: Math.round(tpl.baseHr - 8 + (15 - i) * 0.6 + (Math.random() * 2 - 1)),
+      for (const d of demoSpecs) {
+        if (state.athletes.length >= MAX_ATHLETES) break;
+        if (state.athletes.some((a) => a.deviceId === d.devId)) continue;
+
+        const found = findProfileByDevice(d.devId, d.devName);
+        let profile;
+        if (found) {
+          profile = found.profile;
+          profile.lastSeen = new Date().toISOString();
+          autoMatchedCount++;
+        } else {
+          profile = upsertProfile({
+            name: d.name,
+            bandNumber: d.bandNumber,
+            hfMax: d.hfMax,
+            deviceId: d.devId,
+            deviceName: d.devName,
           });
         }
-        state.athletes.push({
-          id: tpl.id,
-          name: saved?.name || tpl.name,
-          bandLabel: saved?.bandLabel || tpl.bandLabel,
-          hfMax: saved?.hfMax || tpl.hfMax,
-          isDemo: true,
-          status: 'connected',
-          hr: tpl.baseHr,
-          lastHr: tpl.baseHr,
-          battery: tpl.battery,
-          history,
-          device: null,
-          reconnectTimer: null,
-          recovery: null,
-        });
-      });
 
-      state.demoActive = true;
-      state.demoPhaseSeconds = 0;
-      document.getElementById('demoBtnLabel').textContent = 'Demo stoppen';
-
-      // Simulations-Loop jede Sekunde
-      state.demoTickId = setInterval(runDemoTick, 1000);
-      renderAll();
-      showToast('Demo-Modus gestartet: 3× Sportstech sPulse simulieren ein 400m-Intervall.', 'info');
-    }
-
-    function stopDemoMode() {
-      if (state.demoTickId) {
-        clearInterval(state.demoTickId);
-        state.demoTickId = null;
+        const ath = createLiveAthleteFromProfile(profile, 'demo');
+        ath.status = 'connected';
+        ath.hr = d.base;
+        ath.lastHr = d.base;
+        ath.lastHrTs = now;
+        ath.battery = d.batt;
+        for (let i = 15; i >= 1; i--) {
+          ath.history.push({ t: now - i * 1000, hr: d.base - 3 + Math.round(Math.random() * 6) });
+        }
+        state.athletes.push(ath);
       }
-      state.athletes = state.athletes.filter((a) => !a.isDemo);
-      state.demoActive = false;
-      document.getElementById('demoBtnLabel').textContent = 'Demo-Modus starten';
+
+      saveProfiles();
+      state.demoActive = true;
+      state.demoPhase = 0;
+      document.getElementById('demoBtn').textContent = '■ Demo stoppen';
+      state.demoTickId = setInterval(demoTick, 1000);
       renderAll();
-      showToast('Demo-Modus beendet.', 'info');
+
+      if (autoMatchedCount > 0) {
+        showToast(`Demo aktiv: ${autoMatchedCount}× sPulse automatisch gespeicherten Profilen zugeordnet!`, 'success');
+      } else {
+        showToast('Demo aktiv (3× Sportstech sPulse). Profile wurden im localStorage angelegt.', 'success');
+      }
     }
 
-    function runDemoTick() {
-      state.demoPhaseSeconds++;
-      const demoAthletes = state.athletes.filter((a) => a.isDemo);
-
-      demoAthletes.forEach((athlete, idx) => {
-        // Realistischer Signalabbruch auf der Gegengeraden (Sekunde 12–19 im Zyklus, leicht versetzt)
-        const cycleSec = (state.demoPhaseSeconds + idx * 3) % 45;
-        const onBackstretch = !state.recovery.active && cycleSec >= 14 && cycleSec <= 20;
-
-        if (onBackstretch) {
-          if (athlete.status !== 'reconnecting') {
-            athlete.status = 'reconnecting';
-            athlete.hr = null;
-            renderTile(athlete);
+    function demoTick() {
+      state.demoPhase++;
+      state.athletes.filter((a) => a.sensorType === 'demo').forEach((a, idx) => {
+        // Simulierter Signalverlust auf der 400m-Gegengeraden während des Laufs
+        const cycle = (state.demoPhase + idx * 6) % 38;
+        if (a.runState === 'running' && cycle >= 15 && cycle <= 21) {
+          if (a.status !== 'reconnecting') {
+            a.status = 'reconnecting';
+            a.hr = null;
+            renderTile(a);
           }
           return;
         }
 
-        // Herzfrequenz-Dynamik: Wenn Erholungspuls-Timer läuft -> deutlicher Abfall, sonst 400m-Steigerung
-        let current = athlete.lastHr || 150;
-        if (state.recovery.active) {
-          // Schneller Erholungsabfall (~0.65 bpm pro Sekunde)
-          const targetRest = Math.round(athlete.hfMax * 0.58);
-          const drop = current > targetRest ? 0.65 + Math.random() * 0.45 : 0;
-          current = Math.max(targetRest, current - drop);
+        let hr = a.lastHr || 145;
+        if (a.runState === 'running') {
+          hr = Math.min(a.hfMax, hr + 1.2 + Math.random() * 1.5);
+        } else if (a.recovery && a.recovery.active) {
+          hr = Math.max(Math.round(a.hfMax * 0.55), hr - (0.65 + Math.random() * 0.55));
         } else {
-          // 400m-Intervall: Puls steigt Richtung 90–96% HFmax
-          const targetPeak = Math.round(athlete.hfMax * (0.91 + idx * 0.015));
-          const delta = current < targetPeak ? 0.9 + Math.random() * 1.1 : Math.random() * 2 - 1;
-          current = Math.min(athlete.hfMax, Math.max(115, current + delta));
+          hr = Math.max(108, Math.min(156, hr + (Math.random() * 2 - 1)));
         }
-
-        recordHeartRate(athlete, current);
+        recordHr(a, hr);
       });
     }
 
-    // ============================================================================
-    // Globaler Erholungspuls-Timer (60s / 120s)
-    // ============================================================================
-    function setRecoveryDuration(seconds) {
-      if (state.recovery.active) return;
-      state.recovery.duration = seconds;
-
-      const btn60 = document.getElementById('dur60Btn');
-      const btn120 = document.getElementById('dur120Btn');
-
-      if (seconds === 60) {
-        btn60.className = 'px-3 py-2 rounded-xl text-xs font-extrabold bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition';
-        btn120.className = 'px-3 py-2 rounded-xl text-xs font-extrabold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition';
-      } else {
-        btn120.className = 'px-3 py-2 rounded-xl text-xs font-extrabold bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition';
-        btn60.className = 'px-3 py-2 rounded-xl text-xs font-extrabold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition';
-      }
-
-      updateTimerUI();
-    }
-
-    function toggleRecoveryTimer() {
-      if (state.recovery.active) {
-        stopRecoveryTimer(false);
-      } else {
-        startRecoveryTimer();
-      }
-    }
-
-    function startRecoveryTimer() {
-      if (state.athletes.length === 0) {
-        showToast('Verbinde zuerst mindestens einen Sensor oder starte den Demo-Modus.', 'warning');
-        return;
-      }
-
-      state.recovery.active = true;
-      state.recovery.elapsed = 0;
-      state.recovery.snapshots = {};
-
-      // Endpuls aller Athleten sofort festhalten
-      let capturedCount = 0;
-      state.athletes.forEach((athlete) => {
-        const startHr = athlete.hr ?? athlete.lastHr;
-        if (startHr) {
-          capturedCount++;
-          athlete.recovery = {
-            startHr,
-            hr60: null,
-            hr120: null,
-          };
-          state.recovery.snapshots[athlete.id] = {
-            startHr,
-            hr60: null,
-            hr120: null,
-            logId: null,
-          };
-        } else {
-          athlete.recovery = null;
-        }
-      });
-
-      if (capturedCount === 0) {
-        state.recovery.active = false;
-        showToast('Noch keine Pulswerte vorhanden.', 'warning');
-        return;
-      }
-
-      document.getElementById('timerProgressWrap').classList.remove('hidden');
-      document.getElementById('recoveryBtnLabel').textContent = 'Pause abbrechen';
-      document.getElementById('recoveryActionBtn').classList.replace('bg-emerald-600', 'bg-rose-600');
-      document.getElementById('recoveryActionBtn').classList.replace('hover:bg-emerald-700', 'hover:bg-rose-700');
-
-      renderGrid();
-      updateTimerUI();
-
-      showToast(`Zieleinlauf Intervall #${state.recovery.intervalNum} erfasst! Countdown läuft.`, 'success');
-
-      state.recovery.timerId = setInterval(() => {
-        state.recovery.elapsed++;
-        updateTimerUI();
-
-        // Exakt bei 60 Sekunden: 60s-Erholungspuls erfassen & ins Protokoll schreiben
-        if (state.recovery.elapsed === 60) {
-          captureRecoveryMilestone(60);
-        }
-
-        // Exakt bei 120 Sekunden (falls 120s gewählt): 120s-Puls ergänzen
-        if (state.recovery.elapsed === 120) {
-          captureRecoveryMilestone(120);
-        }
-
-        // Zielzeit erreicht
-        if (state.recovery.elapsed >= state.recovery.duration) {
-          stopRecoveryTimer(true);
-        }
-      }, 1000);
-    }
-
-    function captureRecoveryMilestone(milestoneSec) {
-      const timeStr = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-
-      state.athletes.forEach((athlete) => {
-        const snap = state.recovery.snapshots[athlete.id];
-        if (!snap) return;
-
-        const currentHr = athlete.hr ?? athlete.lastHr;
-        if (!currentHr) return;
-
-        if (milestoneSec === 60) {
-          snap.hr60 = currentHr;
-          const drop60 = snap.startHr - currentHr;
-          athlete.recovery = { ...athlete.recovery, hr60: currentHr };
-
-          const logEntry = {
-            id: `${Date.now()}-${athlete.id}`,
-            timestamp: timeStr,
-            intervalNum: state.recovery.intervalNum,
-            athleteName: athlete.name,
-            bandLabel: athlete.bandLabel,
-            endHr: snap.startHr,
-            hr60: currentHr,
-            drop60,
-            hr120: null,
-          };
-          snap.logId = logEntry.id;
-          state.logs.unshift(logEntry);
-        } else if (milestoneSec === 120) {
-          snap.hr120 = currentHr;
-          athlete.recovery = { ...athlete.recovery, hr120: currentHr };
-          const existingLog = state.logs.find((l) => l.id === snap.logId);
-          if (existingLog) {
-            existingLog.hr120 = currentHr;
-          }
-        }
-      });
-
-      saveLogs();
-      renderGrid();
-      renderLogs();
-      showToast(`${milestoneSec}s-Erholungspuls automatisch gespeichert!`, 'success');
-    }
-
-    function stopRecoveryTimer(completed) {
-      if (state.recovery.timerId) {
-        clearInterval(state.recovery.timerId);
-        state.recovery.timerId = null;
-      }
-      state.recovery.active = false;
-      state.recovery.elapsed = 0;
-
-      if (completed) {
-        state.recovery.intervalNum++;
-      }
-
-      document.getElementById('timerProgressWrap').classList.add('hidden');
-      document.getElementById('timerProgressBar').style.width = '0%';
-      document.getElementById('recoveryBtnLabel').textContent = 'Zieleinlauf / Pause starten';
-      document.getElementById('recoveryActionBtn').classList.replace('bg-rose-600', 'bg-emerald-600');
-      document.getElementById('recoveryActionBtn').classList.replace('hover:bg-rose-700', 'hover:bg-emerald-700');
-
-      updateTimerUI();
-    }
-
-    function updateTimerUI() {
-      const remaining = Math.max(0, state.recovery.duration - state.recovery.elapsed);
-      const mins = String(Math.floor(remaining / 60)).padStart(2, '0');
-      const secs = String(remaining % 60).padStart(2, '0');
-      document.getElementById('timerDisplay').textContent = `${mins}:${secs}`;
-      document.getElementById('intervalBadge').textContent = `Intervall #${state.recovery.intervalNum}`;
-
-      if (state.recovery.active) {
-        const pct = Math.min(100, (state.recovery.elapsed / state.recovery.duration) * 100);
-        document.getElementById('timerProgressBar').style.width = `${pct}%`;
-        document.getElementById('timerStatusText').textContent = `Erholungspuls-Messung läuft (${state.recovery.elapsed}s / ${state.recovery.duration}s)...`;
-      } else {
-        document.getElementById('timerStatusText').textContent = `Speichert den Endpuls aller verbundenen Athleten & misst automatisch den Abfall nach ${state.recovery.duration}s.`;
-      }
-    }
-
-    // ============================================================================
-    // Rendering: Grid, Kacheln, Sparkline & Protokoll
-    // ============================================================================
-    function renderAll() {
-      document.getElementById('athleteCountBadge').textContent = `${state.athletes.length} / ${MAX_ATHLETES} Athleten`;
-      updateTimerUI();
-      renderGrid();
-      renderLogs();
-    }
-
-    function renderGrid() {
-      const emptyEl = document.getElementById('emptyState');
-      const gridEl = document.getElementById('athleteGrid');
-
-      if (state.athletes.length === 0) {
-        emptyEl.classList.remove('hidden');
-        gridEl.classList.add('hidden');
-        gridEl.innerHTML = '';
-        return;
-      }
-
-      emptyEl.classList.add('hidden');
-      gridEl.classList.remove('hidden');
-      gridEl.innerHTML = state.athletes.map((a) => buildTileHtml(a)).join('');
-    }
-
-    /** Aktualisiert eine einzelne Kachel performant ohne komplettes Grid-Neuzeichnen */
-    function renderTile(athlete) {
-      const el = document.getElementById(`tile-${athlete.id}`);
-      if (!el) {
-        renderGrid();
-        return;
-      }
-      el.outerHTML = buildTileHtml(athlete);
-    }
-
-    function buildTileHtml(athlete) {
-      const displayHr = athlete.status === 'connected' ? athlete.hr : athlete.lastHr;
-      const zone = getZoneInfo(displayHr, athlete.hfMax);
-      const isReconnecting = athlete.status === 'reconnecting';
-      const isDisconnected = athlete.status === 'disconnected';
-      const dimmedClass = isReconnecting || isDisconnected ? 'opacity-75' : '';
-
-      // Status-Badge
-      let statusHtml = '';
-      if (athlete.status === 'connected') {
-        statusHtml = `
-          <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse-fast"></span>
-            Live
-          </span>`;
-      } else if (isReconnecting) {
-        statusHtml = `
-          <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-800 dark:text-amber-300">
-            <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse-fast"></span>
-            Außer Reichweite – Reconnect...
-          </span>`;
-      } else {
-        statusHtml = `
-          <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-700 dark:text-rose-300">
-            <span class="w-2 h-2 rounded-full bg-rose-500"></span>
-            Getrennt
-          </span>`;
-      }
-
-      // Optionaler Akku-Indikator
-      const battHtml =
-        athlete.battery !== null
-          ? `<span class="text-[11px] font-bold opacity-70 tabular-nums">🔋 ${athlete.battery}%</span>`
-          : '';
-
-      // Erholungspuls-Anzeige
-      let recoveryHtml = '';
-      if (athlete.recovery && athlete.recovery.startHr) {
-        const r = athlete.recovery;
-        if (r.hr60 !== null) {
-          const drop = r.startHr - r.hr60;
-          const sign = drop >= 0 ? '-' : '+';
-          recoveryHtml = `
-            <div class="mt-2.5 px-2.5 py-1.5 rounded-xl bg-black/5 dark:bg-white/10 text-xs font-bold tabular-nums flex items-center justify-between gap-1">
-              <span>Start: ${r.startHr} → 60s: ${r.hr60}</span>
-              <span class="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[11px]">${sign}${Math.abs(drop)} bpm</span>
-            </div>`;
-        } else {
-          recoveryHtml = `
-            <div class="mt-2.5 px-2.5 py-1.5 rounded-xl bg-black/5 dark:bg-white/10 text-xs font-bold tabular-nums flex items-center justify-between">
-              <span>Endpuls: ${r.startHr} bpm</span>
-              <span class="opacity-75">Pause läuft...</span>
-            </div>`;
-        }
-      }
-
-      // Manueller Reconnect-Button bei Signalverlust
-      const reconnectBtnHtml =
-        isReconnecting || isDisconnected
-          ? `<button onclick="manualReconnect('${athlete.id}')" class="mt-2.5 w-full py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-extrabold text-xs active:scale-95 transition">
-               Neu verbinden
-             </button>`
-          : '';
-
-      return `
-        <article id="tile-${athlete.id}" class="rounded-3xl border-2 p-4 shadow-sm transition-colors duration-300 flex flex-col justify-between ${zone.cardClass}">
-          <!-- Kopfzeile: Name, Sensor & Bearbeiten -->
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <h3 class="font-black text-base sm:text-lg truncate leading-tight">${escapeHtml(athlete.name)}</h3>
-              <p class="text-xs font-semibold opacity-70 truncate">${escapeHtml(athlete.bandLabel)} · HFmax ${athlete.hfMax}</p>
-            </div>
-            <button onclick="openEditModal('${athlete.id}')" class="p-2 -mr-1 -mt-1 rounded-xl hover:bg-black/10 dark:hover:bg-white/10 transition shrink-0" aria-label="Athlet bearbeiten">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931z" />
-              </svg>
-            </button>
-          </div>
-
-          <!-- Status & Akku -->
-          <div class="flex items-center justify-between gap-2 mt-2">
-            ${statusHtml}
-            ${battHtml}
-          </div>
-
-          <!-- Große BPM-Anzeige & Zone -->
-          <div class="flex items-end justify-between gap-2 my-3 ${dimmedClass}">
-            <div class="flex items-baseline gap-1.5">
-              <span class="text-5xl sm:text-6xl font-black tracking-tight leading-none tabular-nums">
-                ${displayHr ?? '--'}
-              </span>
-              <span class="text-xs font-extrabold uppercase opacity-70">bpm</span>
-            </div>
-            <div class="text-right">
-              <span class="inline-block px-2.5 py-1 rounded-xl text-xs font-black ${zone.badgeClass}">
-                ${zone.label}
-              </span>
-              <div class="text-sm font-extrabold tabular-nums mt-1 opacity-85">
-                ${displayHr ? `${zone.pct}%` : '--%'}
-              </div>
-            </div>
-          </div>
-
-          <!-- 60s Live-Sparkline (SVG) -->
-          <div class="w-full h-11 rounded-xl bg-black/5 dark:bg-black/20 p-1.5 overflow-hidden ${dimmedClass}">
-            ${buildSparklineSvg(athlete.history, zone.stroke)}
-          </div>
-
-          ${recoveryHtml}
-          ${reconnectBtnHtml}
-        </article>
-      `;
-    }
-
-    /** Erzeugt eine kompakte SVG-Sparkline für die letzten 60 Sekunden */
-    function buildSparklineSvg(history, strokeColor) {
-      if (!history || history.length < 2) {
-        return `<div class="w-full h-full flex items-center justify-center text-[10px] font-semibold opacity-50">Warte auf Verlauf...</div>`;
-      }
-
-      const hrs = history.map((p) => p.hr);
-      const min = Math.min(...hrs) - 5;
-      const max = Math.max(...hrs) + 5;
-      const range = Math.max(10, max - min);
-
-      const width = 200;
-      const height = 36;
-      const points = history
-        .map((p, idx) => {
-          const x = (idx / (history.length - 1)) * width;
-          const y = height - ((p.hr - min) / range) * height;
-          return `${x.toFixed(1)},${y.toFixed(1)}`;
-        })
-        .join(' ');
-
-      return `
-        <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" class="w-full h-full overflow-visible">
-          <polyline fill="none" stroke="${strokeColor}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" points="${points}" />
-        </svg>
-      `;
-    }
-
-    function renderLogs() {
-      const tbody = document.getElementById('logTableBody');
-      const countBadge = document.getElementById('logCountBadge');
-      countBadge.textContent = `${state.logs.length} ${state.logs.length === 1 ? 'Eintrag' : 'Einträge'}`;
-
-      if (state.logs.length === 0) {
-        tbody.innerHTML = `
-          <tr>
-            <td colspan="7" class="px-4 py-6 text-center text-slate-500 dark:text-slate-400">
-              Noch keine Erholungspulse erfasst. Starte nach dem Intervall oben den Erholungspuls-Timer.
-            </td>
-          </tr>`;
-        return;
-      }
-
-      tbody.innerHTML = state.logs
-        .map((log) => {
-          const sign = log.drop60 >= 0 ? '-' : '+';
-          return `
-            <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-              <td class="px-3 py-2.5 text-slate-500 dark:text-slate-400">${escapeHtml(log.timestamp)}</td>
-              <td class="px-3 py-2.5 font-bold">#${log.intervalNum}</td>
-              <td class="px-3 py-2.5 font-bold">${escapeHtml(log.athleteName)} <span class="text-xs font-normal opacity-60">(${escapeHtml(log.bandLabel)})</span></td>
-              <td class="px-3 py-2.5 text-right font-bold">${log.endHr}</td>
-              <td class="px-3 py-2.5 text-right font-bold">${log.hr60}</td>
-              <td class="px-3 py-2.5 text-right font-extrabold text-emerald-600 dark:text-emerald-400">${sign}${Math.abs(log.drop60)} bpm</td>
-              <td class="px-3 py-2.5 text-right font-semibold">${log.hr120 ?? '–'}</td>
-            </tr>`;
-        })
-        .join('');
-    }
-
-    function toggleLogPanel() {
-      state.logPanelOpen = !state.logPanelOpen;
-      document.getElementById('logPanelBody').classList.toggle('hidden', !state.logPanelOpen);
-      document.getElementById('logChevron').classList.toggle('rotate-180', !state.logPanelOpen);
-    }
-
-    function requestClearLogs() {
-      const btn = document.getElementById('clearLogsBtn');
-      if (!state.clearLogsArmed) {
-        state.clearLogsArmed = true;
-        btn.textContent = 'Wirklich leeren?';
-        btn.classList.add('bg-rose-600', 'text-white', 'border-rose-600');
-        setTimeout(() => {
-          state.clearLogsArmed = false;
-          btn.textContent = 'Protokoll leeren';
-          btn.classList.remove('bg-rose-600', 'text-white', 'border-rose-600');
-        }, 3500);
-        return;
-      }
-
-      state.logs = [];
-      state.recovery.intervalNum = 1;
-      state.clearLogsArmed = false;
-      btn.textContent = 'Protokoll leeren';
-      btn.classList.remove('bg-rose-600', 'text-white', 'border-rose-600');
-      saveLogs();
-      renderAll();
-      showToast('Protokoll wurde geleert.', 'info');
-    }
-
-    // ============================================================================
-    // Athlet bearbeiten Modal
-    // ============================================================================
-    function openEditModal(athleteId) {
-      const athlete = state.athletes.find((a) => a.id === athleteId);
-      if (!athlete) return;
-
-      state.deleteArmed = false;
-      const delBtn = document.getElementById('deleteAthleteBtn');
-      delBtn.textContent = 'Entfernen';
-
-      document.getElementById('editAthleteId').value = athlete.id;
-      document.getElementById('editName').value = athlete.name;
-      document.getElementById('editBandLabel').value = athlete.bandLabel;
-      document.getElementById('editHfMax').value = athlete.hfMax;
-
-      document.getElementById('editModal').classList.remove('hidden');
-    }
-
-    function closeEditModal() {
-      document.getElementById('editModal').classList.add('hidden');
-      state.deleteArmed = false;
-    }
-
-    function saveAthleteEdit(event) {
-      event.preventDefault();
-      const id = document.getElementById('editAthleteId').value;
-      const athlete = state.athletes.find((a) => a.id === id);
-      if (!athlete) return;
-
-      athlete.name = document.getElementById('editName').value.trim() || athlete.name;
-      athlete.bandLabel = document.getElementById('editBandLabel').value.trim() || athlete.bandLabel;
-      athlete.hfMax = Math.max(120, Math.min(230, parseInt(document.getElementById('editHfMax').value, 10) || 195));
-
-      // In localStorage speichern
-      state.profiles[athlete.id] = {
-        name: athlete.name,
-        bandLabel: athlete.bandLabel,
-        hfMax: athlete.hfMax,
-      };
-      saveProfiles();
-
-      closeEditModal();
+    function recordHr(athlete, bpm) {
+      const now = Date.now();
+      athlete.hr = Math.round(bpm);
+      athlete.lastHr = athlete.hr;
+      athlete.lastHrTs = now;
+      athlete.status = 'connected';
+      athlete.history.push({ t: now, hr: athlete.hr });
+      while (athlete.history.length > 0 && athlete.history[0].t < now - 60000) athlete.history.shift();
       renderTile(athlete);
-      showToast(`Profil für ${athlete.name} gespeichert.`, 'success');
     }
 
-    function confirmDeleteAthlete() {
-      const delBtn = document.getElementById('deleteAthleteBtn');
-      if (!state.deleteArmed) {
-        state.deleteArmed = true;
-        delBtn.textContent = 'Nochmal tippen zum Löschen';
-        return;
-      }
+    function getZone(bpm, hfMax) {
+      if (!bpm || !hfMax) return { cls: 'z1', label: '–', pct: 0, badge: 'var(--z1-badge)', stroke: 'var(--z1-stroke)' };
+      const pct = Math.min(115, Math.round((bpm / hfMax) * 100));
+      if (pct < 60) return { cls: 'z1', label: 'Z1', pct, badge: 'var(--z1-badge)', stroke: 'var(--z1-stroke)' };
+      if (pct < 70) return { cls: 'z2', label: 'Z2', pct, badge: 'var(--z2-badge)', stroke: 'var(--z2-stroke)' };
+      if (pct < 80) return { cls: 'z3', label: 'Z3', pct, badge: 'var(--z3-badge)', stroke: 'var(--z3-stroke)' };
+      if (pct < 90) return { cls: 'z4', label: 'Z4', pct, badge: 'var(--z4-badge)', stroke: 'var(--z4-stroke)' };
+      return { cls: 'z5', label: 'Z5', pct, badge: 'var(--z5-badge)', stroke: 'var(--z5-stroke)' };
+    }
 
-      const id = document.getElementById('editAthleteId').value;
-      const idx = state.athletes.findIndex((a) => a.id === id);
-      if (idx !== -1) {
-        const athlete = state.athletes[idx];
-        stopReconnectLoop(athlete);
-        try {
-          if (athlete.device && athlete.device.gatt && athlete.device.gatt.connected) {
-            athlete.device.gatt.disconnect();
+    // ==========================================================================
+    // STOPPUHR-ENGINE (60fps rAF) & ERHOLUNGSPULS (60s & 120s)
+    // ==========================================================================
+    function getMasterMs(nowPerf = performance.now()) {
+      if (!state.master.running) return state.master.accumulatedMs;
+      return state.master.accumulatedMs + (nowPerf - state.master.startPerf);
+    }
+
+    function ensureMasterRunning(nowPerf = performance.now()) {
+      if (!state.master.running) {
+        state.master.running = true;
+        state.master.startPerf = nowPerf;
+        const pill = document.getElementById('swStatePill');
+        pill.textContent = 'Läuft';
+        pill.style.background = 'rgba(16,185,129,0.22)';
+      }
+    }
+
+    function markUnsaved() {
+      state.hasUnsavedTimes = true;
+      document.getElementById('unsavedPill').classList.remove('hidden');
+    }
+
+    function clearUnsavedFlag() {
+      state.hasUnsavedTimes = false;
+      document.getElementById('unsavedPill').classList.add('hidden');
+    }
+
+    function animationLoop(nowPerf) {
+      // 1. Hauptuhr
+      const masterEl = document.getElementById('masterStopwatch');
+      if (masterEl) masterEl.textContent = formatTime(getMasterMs(nowPerf));
+
+      // 2. Auto-Versatz Queue
+      if (state.staggerQueue.length > 0) {
+        const nextItem = state.staggerQueue[0];
+        const remMs = nextItem.targetPerf - nowPerf;
+        const nextAth = state.athletes.find((a) => a.id === nextItem.athleteId);
+
+        if (remMs <= 0) {
+          state.staggerQueue.shift();
+          if (nextAth && nextAth.runState === 'queued') {
+            startAthleteRun(nextAth.id, nextItem.targetPerf);
+            playBeep(1175, 200, 0.35);
           }
-        } catch (_) {}
-        state.athletes.splice(idx, 1);
+          updateStaggerBanner();
+        } else {
+          const remSecCeil = Math.ceil(remMs / 1000);
+          if (remSecCeil <= 3 && remSecCeil >= 1 && nextItem.lastBeepSec !== remSecCeil) {
+            nextItem.lastBeepSec = remSecCeil;
+            playBeep(660, 100, 0.25);
+          }
+          const cdEl = document.getElementById('staggerCountdownVal');
+          if (cdEl) cdEl.textContent = `${(remMs / 1000).toFixed(1)} s`;
+        }
       }
 
-      closeEditModal();
-      renderAll();
-      showToast('Athlet wurde entfernt.', 'info');
+      // 3. Athleten-Uhren, Erholungs-Timer (60s & 120s) & Signal-Alter
+      const nowEpoch = Date.now();
+      for (const a of state.athletes) {
+        const timerEl = document.getElementById(`ath-time-${a.id}`);
+        if (a.runState === 'running' && timerEl) {
+          timerEl.textContent = formatTime(nowPerf - a.startPerf);
+        } else if (a.runState === 'queued' && timerEl) {
+          const q = state.staggerQueue.find((x) => x.athleteId === a.id);
+          if (q) timerEl.textContent = `Start in ${Math.max(0, (q.targetPerf - nowPerf) / 1000).toFixed(1)}s`;
+        }
+
+        // Signal-Alter aktualisieren wenn abgerissen
+        if (a.sensorType !== 'manual' && a.status !== 'connected' && a.lastHrTs > 0) {
+          const staleEl = document.getElementById(`ath-stale-${a.id}`);
+          if (staleEl) {
+            const ageSec = Math.max(1, Math.floor((nowEpoch - a.lastHrTs) / 1000));
+            staleEl.textContent = `Letzter Wert vor ${ageSec} s`;
+          }
+        }
+
+        // Individueller Erholungspuls-Timer (misst automatisch bei 60s und 120s)
+        if (a.recovery && a.recovery.active) {
+          const elapsedSec = Math.floor((nowPerf - a.recovery.startPerf) / 1000);
+          const recEl = document.getElementById(`ath-rec-${a.id}`);
+          if (recEl) recEl.textContent = `${elapsedSec} s`;
+
+          // 60s-Messung
+          if (!a.recovery.done60 && elapsedSec >= 60) {
+            a.recovery.done60 = true;
+            const hrNow = a.hr ?? a.lastHr ?? a.recovery.finishHr;
+            a.recovery.rec60Hr = hrNow;
+            a.recovery.rec60Drop = a.recovery.finishHr !== null && hrNow !== null ? a.recovery.finishHr - hrNow : null;
+            playBeep(784, 150, 0.3);
+            renderTile(a);
+            showToast(`60s Erholung ${a.name}: ${hrNow ?? '–'} bpm (${a.recovery.rec60Drop !== null ? '-' + a.recovery.rec60Drop : '–'})`, 'success');
+          }
+
+          // 120s-Messung
+          if (!a.recovery.done120 && elapsedSec >= 120) {
+            a.recovery.done120 = true;
+            a.recovery.active = false;
+            const hrNow = a.hr ?? a.lastHr ?? a.recovery.finishHr;
+            a.recovery.rec120Hr = hrNow;
+            a.recovery.rec120Drop = a.recovery.finishHr !== null && hrNow !== null ? a.recovery.finishHr - hrNow : null;
+            playBeep(784, 140, 0.3);
+            setTimeout(() => playBeep(1046, 220, 0.3), 160);
+            renderTile(a);
+            showToast(`120s Erholung ${a.name}: ${hrNow ?? '–'} bpm (${a.recovery.rec120Drop !== null ? '-' + a.recovery.rec120Drop : '–'})`, 'success');
+          }
+        }
+      }
+
+      requestAnimationFrame(animationLoop);
     }
 
-    // ============================================================================
-    // CSV-Export (UTF-8 BOM + Semikolon für Excel in Deutschland)
-    // ============================================================================
-    function exportCsv() {
-      if (state.logs.length === 0 && state.athletes.length === 0) {
-        showToast('Keine Daten zum Exportieren vorhanden.', 'warning');
+    function updateStaggerBanner() {
+      const banner = document.getElementById('staggerBanner');
+      if (state.staggerQueue.length === 0) {
+        banner.classList.add('hidden');
         return;
       }
+      const nextAth = state.athletes.find((a) => a.id === state.staggerQueue[0].athleteId);
+      document.getElementById('staggerNextName').textContent = nextAth ? `${nextAth.name} (Band #${nextAth.bandNumber})` : '–';
+      banner.classList.remove('hidden');
+    }
 
-      const lines = [];
-      lines.push('Uhrzeit;Intervall;Athlet;Sensor;Endpuls (bpm);60s-Puls (bpm);Abfall 60s (bpm);120s-Puls (bpm)');
+    function cancelStaggerQueue() {
+      state.staggerQueue.forEach((q) => {
+        const a = state.athletes.find((x) => x.id === q.athleteId);
+        if (a && a.runState === 'queued') {
+          a.runState = 'ready';
+          renderTile(a);
+        }
+      });
+      state.staggerQueue = [];
+      updateStaggerBanner();
+      showToast('Auto-Versatz abgebrochen.', 'warning');
+    }
 
-      state.logs.forEach((l) => {
-        lines.push(
-          [
-            l.timestamp,
-            l.intervalNum,
-            `"${String(l.athleteName).replace(/"/g, '""')}"`,
-            `"${String(l.bandLabel).replace(/"/g, '""')}"`,
-            l.endHr,
-            l.hr60,
-            l.drop60,
-            l.hr120 ?? '',
-          ].join(';')
-        );
+    function handleMainStart() {
+      ensureAudioCtx();
+      if (state.athletes.length === 0) {
+        showToast('Bitte zuerst Athleten verbinden oder Demo starten.', 'warning');
+        return;
+      }
+      const now = performance.now();
+      const ready = state.athletes.filter((a) => a.runState === 'ready');
+
+      if (state.settings.startMode === 'mass') {
+        if (ready.length === 0) return showToast('Keine bereiten Athleten. Nutze Reset.', 'warning');
+        ensureMasterRunning(now);
+        ready.forEach((a) => startAthleteRun(a.id, now));
+        playBeep(1175, 220, 0.35);
+        showToast(`Massenstart für ${ready.length} Athleten!`, 'success');
+      } else if (state.settings.startMode === 'manual') {
+        ensureMasterRunning(now);
+        playBeep(880, 120, 0.25);
+        showToast('Hauptuhr läuft – starte jeden Athleten manuell in seiner Kachel.', 'info');
+      } else {
+        if (ready.length === 0) return showToast('Keine bereiten Athleten für Staffelstart.', 'warning');
+        state.staggerQueue = [];
+        ensureMasterRunning(now);
+        const first = ready[0];
+        startAthleteRun(first.id, now);
+        playBeep(1175, 220, 0.35);
+
+        const stepMs = state.settings.staggerSeconds * 1000;
+        for (let i = 1; i < ready.length; i++) {
+          const ath = ready[i];
+          ath.runState = 'queued';
+          state.staggerQueue.push({ athleteId: ath.id, targetPerf: now + i * stepMs, lastBeepSec: null });
+          renderTile(ath);
+        }
+        updateStaggerBanner();
+        showToast(`Staffelstart (+${state.settings.staggerSeconds}s): ${first.name} gestartet!`, 'success');
+      }
+    }
+
+    function startAthleteRun(athleteId, customNow = null) {
+      ensureAudioCtx();
+      const a = state.athletes.find((x) => x.id === athleteId);
+      if (!a) return;
+      const now = customNow !== null ? customNow : performance.now();
+      ensureMasterRunning(now);
+
+      state.staggerQueue = state.staggerQueue.filter((q) => q.athleteId !== a.id);
+      updateStaggerBanner();
+
+      a.runState = 'running';
+      a.startPerf = now;
+      a.startOffsetMs = Math.max(0, Math.round(getMasterMs(now)));
+      a.finishMs = null;
+      a.finishMetrics = null;
+      a.finishHr = null;
+      a.splits = [];
+      a.recovery = null;
+      renderTile(a);
+    }
+
+    function recordSplit(athleteId, sharedNow = null) {
+      const a = state.athletes.find((x) => x.id === athleteId);
+      if (!a || a.runState !== 'running') return;
+
+      const now = sharedNow !== null ? sharedNow : performance.now();
+      const elapsedMs = Math.max(100, Math.round(now - a.startPerf));
+      const prevMs = a.splits.length > 0 ? a.splits[a.splits.length - 1].elapsedMs : 0;
+      const prevDist = a.splits.length > 0 ? a.splits[a.splits.length - 1].distM : 0;
+
+      const deltaMs = Math.max(50, elapsedMs - prevMs);
+      const segDist = state.settings.splitDist;
+      const distM = prevDist + segDist;
+      const m = calcMetrics(segDist, deltaMs);
+      const hr = a.hr ?? a.lastHr ?? null;
+
+      a.splits.push({
+        splitIndex: a.splits.length + 1,
+        distM,
+        elapsedMs,
+        deltaMs,
+        paceMinKm: m.paceMinKm,
+        speedMs: m.speedMs,
+        hr,
       });
 
-      const csvContent = '\uFEFF' + lines.join('\r\n');
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      markUnsaved();
+      renderTile(a);
+      if (sharedNow === null) {
+        playBeep(980, 70, 0.2);
+        showToast(`${a.name} · ${distM} m: ${formatTime(elapsedMs)} (${m.paceMinKm}/km)`, 'info');
+      }
+    }
+
+    function finishAthlete(athleteId, sharedNow = null) {
+      const a = state.athletes.find((x) => x.id === athleteId);
+      if (!a || a.runState !== 'running') return;
+
+      const now = sharedNow !== null ? sharedNow : performance.now();
+      const finishMs = Math.max(100, Math.round(now - a.startPerf));
+      const prevDist = a.splits.length > 0 ? a.splits[a.splits.length - 1].distM : 0;
+      const finalDist = state.settings.totalDist > prevDist ? state.settings.totalDist : prevDist + state.settings.splitDist;
+      const m = calcMetrics(finalDist, finishMs);
+      const hr = a.hr ?? a.lastHr ?? null;
+
+      a.runState = 'finished';
+      a.finishMs = finishMs;
+      a.finishMetrics = { ...m, distM: finalDist };
+      a.finishHr = hr;
+      markUnsaved();
+
+      if (state.settings.autoRecovery) {
+        startAthleteRecovery(a.id, now, hr);
+      }
+
+      renderTile(a);
+      if (sharedNow === null) {
+        playBeep(1320, 180, 0.3);
+        showToast(`🏁 ${a.name} im Ziel: ${formatTime(finishMs)} (${m.paceMinKm}/km)`, 'success');
+      }
+    }
+
+    function startAthleteRecovery(athleteId, customNow = null, customFinishHr = undefined) {
+      const a = state.athletes.find((x) => x.id === athleteId);
+      if (!a) return;
+      const now = customNow !== null ? customNow : performance.now();
+      const refHr = customFinishHr !== undefined ? customFinishHr : (a.finishHr ?? a.hr ?? a.lastHr ?? null);
+      a.recovery = {
+        active: true,
+        startPerf: now,
+        finishHr: refHr,
+        done60: false,
+        rec60Hr: null,
+        rec60Drop: null,
+        done120: false,
+        rec120Hr: null,
+        rec120Drop: null,
+      };
+      renderTile(a);
+    }
+
+    function startAllRecoveryManual() {
+      if (state.athletes.length === 0) return showToast('Keine Athleten aktiv.', 'warning');
+      const now = performance.now();
+      state.athletes.forEach((a) => startAthleteRecovery(a.id, now));
+      playBeep(700, 120, 0.25);
+      showToast('Erholungstimer (60s / 120s) für alle Athleten gestartet.', 'info');
+    }
+
+    function splitAllRunning() {
+      const running = state.athletes.filter((a) => a.runState === 'running');
+      if (running.length === 0) return showToast('Aktuell läuft kein Athlet.', 'warning');
+      const now = performance.now();
+      running.forEach((a) => recordSplit(a.id, now));
+      playBeep(980, 90, 0.25);
+      showToast(`Zwischenzeit für ${running.length} Athleten gespeichert.`, 'info');
+    }
+
+    function finishAllRunning() {
+      const running = state.athletes.filter((a) => a.runState === 'running');
+      if (running.length === 0) return showToast('Aktuell läuft kein Athlet.', 'warning');
+      const now = performance.now();
+      running.forEach((a) => finishAthlete(a.id, now));
+      playBeep(1320, 200, 0.3);
+      showToast(`🏁 ${running.length} Athleten im Ziel gestoppt!`, 'success');
+    }
+
+    function resetAthleteReady(athleteId) {
+      const a = state.athletes.find((x) => x.id === athleteId);
+      if (!a) return;
+      a.runState = 'ready';
+      a.startPerf = 0;
+      a.startOffsetMs = 0;
+      a.finishMs = null;
+      a.finishMetrics = null;
+      a.finishHr = null;
+      a.splits = [];
+      a.recovery = null;
+      renderTile(a);
+    }
+
+    function requestResetAll() {
+      if (state.hasUnsavedTimes) {
+        openConfirmModal(
+          'Ungespeicherte Zeiten vorhanden',
+          'Du hast Zeiten in dieser Einheit, die noch nicht in der Historie gespeichert wurden. Möchtest du vorher speichern?',
+          [
+            { label: 'Abbrechen', cls: 'btn-outline', onClick: closeConfirmModal },
+            { label: 'Verwerfen & Reset', cls: 'btn-danger', onClick: () => { closeConfirmModal(); executeResetAll(); } },
+            { label: '💾 Speichern & Reset', cls: 'btn-success', onClick: () => { closeConfirmModal(); saveCurrentSessionToHistory(); executeResetAll(); } },
+          ]
+        );
+      } else {
+        executeResetAll();
+      }
+    }
+
+    function executeResetAll() {
+      state.master.running = false;
+      state.master.accumulatedMs = 0;
+      state.master.startPerf = 0;
+      state.staggerQueue = [];
+      updateStaggerBanner();
+      clearUnsavedFlag();
+
+      const pill = document.getElementById('swStatePill');
+      pill.textContent = 'Bereit';
+      pill.style.background = '';
+
+      state.athletes.forEach((a) => {
+        a.runState = 'ready';
+        a.startPerf = 0;
+        a.startOffsetMs = 0;
+        a.finishMs = null;
+        a.finishMetrics = null;
+        a.finishHr = null;
+        a.splits = [];
+        a.recovery = null;
+      });
+      renderGrid();
+      showToast('Stoppuhr zurückgesetzt.', 'info');
+    }
+
+    // ==========================================================================
+    // PERSISTENTE TRAININGSHISTORIE & CSV-EXPORT
+    // ==========================================================================
+    function buildCurrentSessionObject() {
+      const participants = state.athletes.filter((a) => a.finishMs !== null || a.splits.length > 0 || a.recovery !== null);
+      if (participants.length === 0) return null;
+
+      const titleVal = document.getElementById('sessionTitleInput').value.trim();
+      return {
+        id: uid('sess'),
+        timestamp: new Date().toISOString(),
+        title: titleVal || `${state.settings.totalDist}m Einheit`,
+        distanceM: state.settings.totalDist,
+        splitDistanceM: state.settings.splitDist,
+        startMode: state.settings.startMode,
+        staggerSec: state.settings.staggerSeconds,
+        athletes: participants.map((a) => ({
+          name: a.name,
+          bandNumber: a.bandNumber,
+          hfMax: a.hfMax,
+          deviceName: a.deviceName || '',
+          startOffsetMs: a.startOffsetMs || 0,
+          splits: a.splits.map((s) => ({ ...s })),
+          finishMs: a.finishMs,
+          paceMinKm: a.finishMetrics ? a.finishMetrics.paceMinKm : null,
+          speedMs: a.finishMetrics ? a.finishMetrics.speedMs : null,
+          speedKmh: a.finishMetrics ? a.finishMetrics.speedKmh : null,
+          proj400Ms: a.finishMetrics ? a.finishMetrics.proj400Ms : null,
+          finishHr: a.finishHr ?? a.recovery?.finishHr ?? null,
+          rec60Hr: a.recovery?.rec60Hr ?? null,
+          rec60Drop: a.recovery?.rec60Drop ?? null,
+          rec120Hr: a.recovery?.rec120Hr ?? null,
+          rec120Drop: a.recovery?.rec120Drop ?? null,
+        })),
+      };
+    }
+
+    function saveCurrentSessionToHistory() {
+      const session = buildCurrentSessionObject();
+      if (!session) {
+        showToast('Noch keine Zeiten oder Erholungspulse zum Speichern vorhanden.', 'warning');
+        return;
+      }
+      state.history.unshift(session);
+      if (saveHistory()) {
+        clearUnsavedFlag();
+        document.getElementById('sessionTitleInput').value = '';
+        updateBadges();
+        showToast(`Einheit „${session.title}“ in Historie gespeichert!`, 'success');
+      }
+    }
+
+    function exportCurrentCsv() {
+      const session = buildCurrentSessionObject();
+      if (!session) {
+        showToast('Keine aktuellen Zeiten zum Exportieren vorhanden.', 'warning');
+        return;
+      }
+      downloadSessionCsv(session);
+    }
+
+    function exportHistorySessionCsv(sessionId) {
+      const session = state.history.find((s) => s.id === sessionId);
+      if (!session) return;
+      downloadSessionCsv(session);
+    }
+
+    function downloadSessionCsv(session) {
+      const header = [
+        'Datum/Uhrzeit', 'Titel', 'Startmodus', 'Athlet', 'Band', 'Sensor',
+        'Typ', 'Start-Versatz', 'Distanz (m)', 'Gesamtzeit', 'Abschnitt (+Delta)',
+        'Pace (min/km)', 'm/s', 'km/h', '400m-Hochrechnung', 'Puls (bpm)',
+        'Endpuls (bpm)', 'Erholung 60s (bpm)', 'Abfall 60s', 'Erholung 120s (bpm)', 'Abfall 120s',
+      ].join(';');
+
+      const rows = [];
+      const dt = formatDateTimeDe(session.timestamp);
+      const sm = startModeLabel(session.startMode, session.staggerSec);
+
+      for (const a of session.athletes) {
+        // Zwischenzeiten
+        for (const sp of a.splits) {
+          rows.push([
+            csvQ(dt), csvQ(session.title), csvQ(sm), csvQ(a.name), csvQ(a.bandNumber), csvQ(a.deviceName),
+            csvQ(`Zwischenzeit #${sp.splitIndex}`), formatOffset(a.startOffsetMs), sp.distM,
+            formatTime(sp.elapsedMs), `+${formatTime(sp.deltaMs)}`,
+            sp.paceMinKm, String(sp.speedMs).replace('.', ','), '', '',
+            sp.hr ?? '', '', '', '', '', '',
+          ].join(';'));
+        }
+        // Ziel / Zusammenfassung
+        rows.push([
+          csvQ(dt), csvQ(session.title), csvQ(sm), csvQ(a.name), csvQ(a.bandNumber), csvQ(a.deviceName),
+          csvQ('Ziel / Einheit'), formatOffset(a.startOffsetMs), session.distanceM,
+          a.finishMs !== null ? formatTime(a.finishMs) : '', '',
+          a.paceMinKm ?? '',
+          a.speedMs !== null ? String(a.speedMs).replace('.', ',') : '',
+          a.speedKmh !== null ? String(a.speedKmh).replace('.', ',') : '',
+          a.proj400Ms !== null ? format400(a.proj400Ms) : '',
+          a.finishHr ?? '', a.finishHr ?? '',
+          a.rec60Hr ?? '', a.rec60Drop ?? '',
+          a.rec120Hr ?? '', a.rec120Drop ?? '',
+        ].join(';'));
+      }
+
+      const blob = new Blob(['\uFEFF' + [header, ...rows].join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const dateStr = session.timestamp.slice(0, 10);
+      triggerDownload(blob, `TrackPulse_${dateStr}_${session.distanceM}m.csv`);
+      showToast('CSV-Datei heruntergeladen.', 'success');
+    }
+
+    function csvQ(v) { return `"${String(v ?? '').replace(/"/g, '""')}"`; }
+
+    function triggerDownload(blob, filename) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      const dateStr = new Date().toISOString().slice(0, 10);
       a.href = url;
-      a.download = `TrackPulse_Protokoll_${dateStr}.csv`;
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-
-      showToast('CSV-Protokoll wurde heruntergeladen.', 'success');
     }
 
-    // ============================================================================
-    // Hilfsfunktionen: Toast & HTML-Escaping
-    // ============================================================================
-    function showToast(message, type = 'info') {
-      const container = document.getElementById('toastContainer');
-      const toast = document.createElement('div');
-
-      const colors = {
-        success: 'bg-emerald-600 text-white',
-        error: 'bg-rose-600 text-white',
-        warning: 'bg-amber-500 text-slate-950',
-        info: 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900',
+    // ==========================================================================
+    // JSON-BACKUP & RESTORE
+    // ==========================================================================
+    function exportBackupJson() {
+      const payload = {
+        app: 'TrackPulse Coach',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        profiles: state.profiles,
+        history: state.history,
+        settings: state.settings,
       };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8;' });
+      const dateStr = new Date().toISOString().slice(0, 10);
+      triggerDownload(blob, `trackpulse-backup-${dateStr}.json`);
+      showToast(`Backup exportiert (${state.profiles.length} Profile, ${state.history.length} Einheiten).`, 'success');
+    }
 
-      toast.className = `pointer-events-auto px-4 py-3 rounded-2xl shadow-lg font-bold text-xs sm:text-sm transition-all duration-300 ${colors[type] || colors.info}`;
-      toast.textContent = message;
-      container.appendChild(toast);
+    function handleBackupFileSelected(ev) {
+      const file = ev.target.files?.[0];
+      ev.target.value = '';
+      if (!file) return;
 
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(reader.result);
+          if (!data || (!Array.isArray(data.profiles) && !Array.isArray(data.history))) {
+            showToast('Ungültige Backup-Datei: Keine gültigen TrackPulse-Daten gefunden.', 'danger');
+            return;
+          }
+          const pCount = Array.isArray(data.profiles) ? data.profiles.length : 0;
+          const hCount = Array.isArray(data.history) ? data.history.length : 0;
+
+          openConfirmModal(
+            'Backup importieren',
+            `Gefunden: ${pCount} Profile und ${hCount} Trainingseinheiten. Wie sollen die Daten importiert werden?`,
+            [
+              { label: 'Abbrechen', cls: 'btn-outline', onClick: closeConfirmModal },
+              { label: 'Ersetzen', cls: 'btn-danger', onClick: () => { closeConfirmModal(); applyBackupImport(data, 'replace'); } },
+              { label: 'Zusammenführen (Merge)', cls: 'btn-success', onClick: () => { closeConfirmModal(); applyBackupImport(data, 'merge'); } },
+            ]
+          );
+        } catch (_) {
+          showToast('Fehler beim Lesen der JSON-Datei.', 'danger');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function applyBackupImport(data, mode) {
+      let addedP = 0, addedH = 0;
+
+      if (mode === 'replace') {
+        state.profiles = Array.isArray(data.profiles) ? data.profiles : [];
+        state.history = Array.isArray(data.history) ? data.history : [];
+        addedP = state.profiles.length;
+        addedH = state.history.length;
+      } else {
+        // Merge ohne Duplikate anhand profileId / id
+        const existingPIds = new Set(state.profiles.map((p) => p.profileId));
+        (data.profiles || []).forEach((p) => {
+          if (p.profileId && !existingPIds.has(p.profileId)) {
+            state.profiles.push(p);
+            existingPIds.add(p.profileId);
+            addedP++;
+          }
+        });
+        const existingHIds = new Set(state.history.map((h) => h.id));
+        (data.history || []).forEach((h) => {
+          if (h.id && !existingHIds.has(h.id)) {
+            state.history.push(h);
+            existingHIds.add(h.id);
+            addedH++;
+          }
+        });
+        state.history.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+      }
+
+      if (data.settings) {
+        state.settings = { ...state.settings, ...data.settings };
+        saveSettings();
+        applySettingsUI();
+      }
+      saveProfiles();
+      saveHistory();
+      renderAll();
+      showToast(`Import erfolgreich (${mode === 'merge' ? 'Merge' : 'Ersetzt'}): ${addedP} Profile, ${addedH} Einheiten.`, 'success');
+    }
+
+    // ==========================================================================
+    // RENDERING: LIVE-KACHELN, HISTORIE & PROFILE
+    // ==========================================================================
+    function updateBadges() {
+      document.getElementById('sensorCountPill').textContent = `${state.athletes.length} / ${MAX_ATHLETES} Athleten`;
+      document.getElementById('historyBadge').textContent = String(state.history.length);
+      document.getElementById('profilesBadge').textContent = String(state.profiles.length);
+    }
+
+    function renderAll() {
+      updateBadges();
+      renderGrid();
+      if (state.activeTab === 'history') renderHistoryView();
+      if (state.activeTab === 'profiles') renderProfilesView();
+    }
+
+    function renderGrid() {
+      const empty = document.getElementById('emptyState');
+      const grid = document.getElementById('athleteGrid');
+      if (state.athletes.length === 0) {
+        empty.classList.remove('hidden');
+        grid.classList.add('hidden');
+        grid.innerHTML = '';
+        return;
+      }
+      empty.classList.add('hidden');
+      grid.classList.remove('hidden');
+      grid.innerHTML = state.athletes.map(buildTileHtml).join('');
+    }
+
+    function renderTile(a) {
+      const el = document.getElementById(`tile-${a.id}`);
+      if (!el) return renderGrid();
+      el.outerHTML = buildTileHtml(a);
+    }
+
+    function buildTileHtml(a) {
+      const isLive = a.status === 'connected' && a.hr !== null;
+      const showHr = isLive ? a.hr : a.lastHr;
+      const z = getZone(showHr, a.hfMax);
+      const ageSec = a.lastHrTs ? Math.max(1, Math.floor((Date.now() - a.lastHrTs) / 1000)) : 0;
+
+      // Status-Pill
+      let statusHtml = '';
+      if (a.sensorType === 'manual') {
+        statusHtml = `<span class="pill"><span class="status-dot dot-off"></span>Kein Sensor</span>`;
+      } else if (isLive) {
+        statusHtml = `<span class="pill"><span class="status-dot dot-live"></span>${a.sensorType === 'demo' ? 'Demo Live' : 'Live'}</span>`;
+      } else {
+        statusHtml = `<span class="pill"><span class="status-dot dot-warn"></span>Gegengerade…</span>`;
+      }
+
+      // Individuelle Stoppuhr
+      let timeText = '00:00.00';
+      let offsetBadge = 'Bereit';
+      if (a.runState === 'running') {
+        timeText = formatTime(performance.now() - a.startPerf);
+        offsetBadge = `Start ${formatOffset(a.startOffsetMs)}`;
+      } else if (a.runState === 'queued') {
+        timeText = 'Wartet…';
+        offsetBadge = 'Staffelstart';
+      } else if (a.runState === 'finished' && a.finishMetrics) {
+        timeText = formatTime(a.finishMs);
+        offsetBadge = `Ziel · ${a.finishMetrics.paceMinKm}/km · ${a.finishMetrics.speedMs} m/s`;
+      }
+
+      // Buttons
+      let actionHtml = '';
+      if (a.runState === 'ready') {
+        actionHtml = `
+          <div class="ath-actions">
+            <button class="btn btn-success" onclick="startAthleteRun('${a.id}')">▶ Start</button>
+            <button class="btn btn-outline" onclick="startAthleteRecovery('${a.id}')">⏸ Pause</button>
+          </div>`;
+      } else if (a.runState === 'queued') {
+        actionHtml = `
+          <div class="ath-actions single">
+            <button class="btn btn-warning" onclick="startAthleteRun('${a.id}')">▶ Sofort starten</button>
+          </div>`;
+      } else if (a.runState === 'running') {
+        const nextDist = (a.splits.length > 0 ? a.splits[a.splits.length - 1].distM : 0) + state.settings.splitDist;
+        actionHtml = `
+          <div class="ath-actions">
+            <button class="btn btn-primary" onclick="recordSplit('${a.id}')">⏱ ${nextDist}m</button>
+            <button class="btn btn-danger" onclick="finishAthlete('${a.id}')">🏁 Ziel</button>
+          </div>`;
+      } else {
+        actionHtml = `
+          <div class="ath-actions">
+            <button class="btn btn-outline" onclick="resetAthleteReady('${a.id}')">↺ Neu bereit</button>
+            <button class="btn btn-warning" onclick="startAthleteRecovery('${a.id}')">⏸ Pause</button>
+          </div>`;
+      }
+
+      // Erholungspuls-Anzeige (60s & 120s)
+      let recHtml = '';
+      if (a.recovery) {
+        const elapsed = a.recovery.active ? Math.floor((performance.now() - a.recovery.startPerf) / 1000) : 120;
+        recHtml = `
+          <div class="rec-box tabular">
+            <div class="rec-row">
+              <span>Erholung (Endpuls: ${a.recovery.finishHr ?? '–'})</span>
+              <span id="ath-rec-${a.id}" style="font-size:0.95rem;">${a.recovery.active ? elapsed + ' s' : 'Fertig'}</span>
+            </div>
+            <div class="rec-row" style="font-size:0.75rem;">
+              <span>60s: <strong>${a.recovery.rec60Hr ?? '…'}</strong>${a.recovery.rec60Drop !== null ? ` (${a.recovery.rec60Drop >= 0 ? '-' : '+'}${Math.abs(a.recovery.rec60Drop)})` : ''}</span>
+              <span>120s: <strong>${a.recovery.rec120Hr ?? '…'}</strong>${a.recovery.rec120Drop !== null ? ` (${a.recovery.rec120Drop >= 0 ? '-' : '+'}${Math.abs(a.recovery.rec120Drop)})` : ''}</span>
+            </div>
+          </div>`;
+      }
+
+      // Kompakte Zwischenzeiten-Liste
+      let splitsHtml = '';
+      if (a.splits.length > 0 || a.finishMs !== null) {
+        const rows = a.splits.map((s) => `
+          <tr>
+            <td>${s.distM}m</td>
+            <td>${formatTime(s.elapsedMs)}</td>
+            <td>+${formatTime(s.deltaMs)}</td>
+            <td>${s.paceMinKm}</td>
+            <td>${s.hr ?? '–'}</td>
+          </tr>`).join('');
+        const finRow = a.finishMs !== null && a.finishMetrics ? `
+          <tr class="finish-row">
+            <td>${a.finishMetrics.distM}m 🏁</td>
+            <td>${formatTime(a.finishMs)}</td>
+            <td>${a.finishMetrics.speedMs}m/s</td>
+            <td>${a.finishMetrics.paceMinKm}</td>
+            <td>${a.finishHr ?? '–'}</td>
+          </tr>` : '';
+        splitsHtml = `
+          <div class="splits-mini tabular">
+            <table>
+              <thead><tr><th>Dist</th><th>Zeit</th><th>+Δ / v</th><th>Pace</th><th>HR</th></tr></thead>
+              <tbody>${rows}${finRow}</tbody>
+            </table>
+          </div>`;
+      }
+
+      return `
+        <article id="tile-${a.id}" class="athlete-tile ${z.cls}">
+          <div>
+            <div class="tile-head">
+              <div>
+                <div class="tile-name-row">
+                  <span class="band-tag">#${esc(a.bandNumber)}</span>
+                  <span class="tile-name">${esc(a.name)}</span>
+                </div>
+                <div class="tile-sub">HFmax ${a.hfMax}${a.deviceName ? ` · ${esc(a.deviceName)}` : ''}${a.battery !== null ? ` · 🔋${a.battery}%` : ''}</div>
+              </div>
+              <button class="icon-btn" onclick="openProfileModal('${a.profileId}', '${a.id}')" title="Bearbeiten">✎</button>
+            </div>
+
+            <div style="margin:6px 0;">${statusHtml}</div>
+
+            ${a.sensorType !== 'manual' ? `
+              <div class="hr-row">
+                <div>
+                  <span class="hr-big tabular ${!isLive ? 'hr-stale' : ''}">${showHr ?? '--'}</span>
+                  <span class="hr-unit">bpm</span>
+                  ${!isLive && a.lastHrTs ? `<div id="ath-stale-${a.id}" class="stale-note tabular">Letzter Wert vor ${ageSec} s</div>` : ''}
+                </div>
+                <div style="text-align:right;">
+                  <span class="zone-badge" style="background:${z.badge};">${z.label}</span>
+                  <div class="tabular" style="font-weight:900; font-size:0.85rem; margin-top:2px;">${showHr ? z.pct + '%' : '--%'}</div>
+                </div>
+              </div>
+              <div class="sparkline-box" style="margin-top:6px;">${buildSparkline(a.history, z.stroke)}</div>
+            ` : ''}
+          </div>
+
+          <div class="ath-timer-box">
+            <div class="ath-timer-top">
+              <span>${offsetBadge}</span>
+              <span>Ziel: ${state.settings.totalDist}m</span>
+            </div>
+            <div id="ath-time-${a.id}" class="ath-timer-val tabular">${timeText}</div>
+            ${actionHtml}
+            ${recHtml}
+            ${splitsHtml}
+          </div>
+        </article>`;
+    }
+
+    function buildSparkline(history, stroke) {
+      if (!history || history.length < 2) {
+        return `<div style="height:100%; display:flex; align-items:center; justify-content:center; font-size:0.7rem; color:var(--text-muted);">Warte auf Puls…</div>`;
+      }
+      const vals = history.map((x) => x.hr);
+      const min = Math.min(...vals) - 4;
+      const max = Math.max(...vals) + 4;
+      const range = Math.max(10, max - min);
+      const w = 200, h = 28;
+      const pts = history.map((p, i) => `${((i / (history.length - 1)) * w).toFixed(1)},${(h - ((p.hr - min) / range) * h).toFixed(1)}`).join(' ');
+      return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="width:100%; height:100%;"><polyline fill="none" stroke="${stroke}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${pts}" /></svg>`;
+    }
+
+    // ==========================================================================
+    // RENDERING: HISTORIE-TAB
+    // ==========================================================================
+    function setHistoryDistFilter(val) {
+      state.historyDistFilter = val;
+      document.querySelectorAll('.hist-dist-chip').forEach((c) => c.classList.toggle('active', c.dataset.dist === val));
+      renderHistoryView();
+    }
+
+    function toggleHistoryExpand(id) {
+      if (state.expandedHistoryIds.has(id)) state.expandedHistoryIds.delete(id);
+      else state.expandedHistoryIds.add(id);
+      renderHistoryView();
+    }
+
+    function requestDeleteHistory(id) {
+      openConfirmModal(
+        'Einheit löschen?',
+        'Diese gespeicherte Trainingseinheit wird dauerhaft aus der Historie entfernt.',
+        [
+          { label: 'Abbrechen', cls: 'btn-outline', onClick: closeConfirmModal },
+          { label: 'Löschen', cls: 'btn-danger', onClick: () => {
+            closeConfirmModal();
+            state.history = state.history.filter((h) => h.id !== id);
+            saveHistory();
+            updateBadges();
+            renderHistoryView();
+            showToast('Einheit gelöscht.', 'info');
+          }},
+        ]
+      );
+    }
+
+    function renderHistoryView() {
+      const container = document.getElementById('historyList');
+      const query = (document.getElementById('historySearchInput').value || '').trim().toLowerCase();
+      const stdDists = [100, 200, 400, 800, 1000];
+
+      const filtered = state.history.filter((s) => {
+        if (state.historyDistFilter === 'other') {
+          if (stdDists.includes(s.distanceM)) return false;
+        } else if (state.historyDistFilter !== 'all') {
+          if (String(s.distanceM) !== state.historyDistFilter) return false;
+        }
+        if (query) {
+          const inTitle = (s.title || '').toLowerCase().includes(query);
+          const inAth = (s.athletes || []).some((a) => (a.name || '').toLowerCase().includes(query));
+          if (!inTitle && !inAth) return false;
+        }
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<div class="empty-state"><strong>Keine Einheiten gefunden.</strong><p style="color:var(--text-muted); font-size:0.86rem; margin-top:6px;">Speichere nach einem Lauf deine Zeiten über „💾 Einheit in Historie speichern“.</p></div>`;
+        return;
+      }
+
+      container.innerHTML = filtered.map((s) => {
+        const expanded = state.expandedHistoryIds.has(s.id);
+        const athRows = (s.athletes || []).map((a) => {
+          const splitText = (a.splits || []).length > 0
+            ? a.splits.map((sp) => `${sp.distM}m: ${formatTime(sp.elapsedMs)} (+${formatTime(sp.deltaMs)}, ${sp.paceMinKm}/km, HR ${sp.hr ?? '–'})`).join(' · ')
+            : '–';
+          return `
+            <tr>
+              <td><strong>${esc(a.name)}</strong> <span style="opacity:0.65;">(#${esc(a.bandNumber)})</span></td>
+              <td>${formatOffset(a.startOffsetMs)}</td>
+              <td><strong>${a.finishMs !== null ? formatTime(a.finishMs) : '–'}</strong></td>
+              <td>${a.paceMinKm ? `${a.paceMinKm}/km` : '–'}</td>
+              <td>${a.speedMs !== null ? `${a.speedMs} m/s` : '–'}</td>
+              <td>${a.finishHr ?? '–'}</td>
+              <td>${a.rec60Hr !== null ? `${a.rec60Hr} (${a.rec60Drop >= 0 ? '-' : '+'}${Math.abs(a.rec60Drop)})` : '–'}</td>
+              <td>${a.rec120Hr !== null ? `${a.rec120Hr} (${a.rec120Drop >= 0 ? '-' : '+'}${Math.abs(a.rec120Drop)})` : '–'}</td>
+              <td style="text-align:left; font-size:0.75rem;">${esc(splitText)}</td>
+            </tr>`;
+        }).join('');
+
+        return `
+          <div class="history-item">
+            <div class="history-head" onclick="toggleHistoryExpand('${s.id}')">
+              <div>
+                <div style="font-weight:900; font-size:1rem;">${esc(s.title)}</div>
+                <div style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;">
+                  ${formatDateTimeDe(s.timestamp)} · <strong>${s.distanceM} m</strong> · ${startModeLabel(s.startMode, s.staggerSec)} · ${s.athletes.length} Athlet(en)
+                </div>
+              </div>
+              <div style="display:flex; gap:8px; align-items:center;" onclick="event.stopPropagation()">
+                <button class="btn btn-sm btn-primary" onclick="exportHistorySessionCsv('${s.id}')">⬇ CSV</button>
+                <button class="btn btn-sm btn-danger" onclick="requestDeleteHistory('${s.id}')">🗑</button>
+                <button class="btn btn-sm btn-outline" onclick="toggleHistoryExpand('${s.id}')">${expanded ? '▲' : '▼'}</button>
+              </div>
+            </div>
+            ${expanded ? `
+              <div class="history-body">
+                <div class="table-wrap">
+                  <table class="log-table tabular">
+                    <thead>
+                      <tr>
+                        <th>Athlet</th><th>Versatz</th><th>Endzeit</th><th>Pace</th><th>m/s</th>
+                        <th>Endpuls</th><th>Erh. 60s</th><th>Erh. 120s</th><th style="text-align:left;">Zwischenzeiten</th>
+                      </tr>
+                    </thead>
+                    <tbody>${athRows}</tbody>
+                  </table>
+                </div>
+              </div>` : ''}
+          </div>`;
+      }).join('');
+    }
+
+    // ==========================================================================
+    // RENDERING: PROFILE-TAB & PROFIL-MODAL
+    // ==========================================================================
+    function renderProfilesView() {
+      const list = document.getElementById('profilesList');
+      if (state.profiles.length === 0) {
+        list.innerHTML = `<div class="empty-state"><strong>Noch keine Profile gespeichert.</strong><p style="color:var(--text-muted); font-size:0.86rem; margin-top:6px;">Verbinde einen BLE-Sensor oder lege manuell ein Profil an.</p></div>`;
+        return;
+      }
+
+      list.innerHTML = state.profiles.map((p) => {
+        const liveAth = state.athletes.find((a) => a.profileId === p.profileId);
+        const isOnline = liveAth && liveAth.status === 'connected';
+        return `
+          <div class="profile-card">
+            <div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span class="band-tag">#${esc(p.bandNumber)}</span>
+                <strong style="font-size:1.05rem;">${esc(p.name)}</strong>
+                <span class="pill">
+                  <span class="status-dot ${isOnline ? 'dot-live' : 'dot-off'}"></span>
+                  ${isOnline ? 'Online' : 'Offline'}
+                </span>
+              </div>
+              <div style="font-size:0.8rem; color:var(--text-muted); margin-top:4px;">
+                HFmax: <strong>${p.hfMax}</strong> · Sensor: <strong>${p.deviceName ? esc(p.deviceName) : 'Kein Sensor'}</strong>
+                ${p.deviceId ? ` (<span class="tabular">${esc(shortDeviceId(p.deviceId))}</span>)` : ''}
+              </div>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button class="btn btn-sm btn-outline" onclick="openProfileModal('${p.profileId}', '${liveAth ? liveAth.id : ''}')">✎ Bearbeiten</button>
+              ${p.deviceId ? `<button class="btn btn-sm btn-warning" onclick="unlinkSensorFromProfile('${p.profileId}')">Entkoppeln</button>` : ''}
+              <button class="btn btn-sm btn-danger" onclick="requestDeleteProfile('${p.profileId}')">Löschen</button>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function unlinkSensorFromProfile(profileId) {
+      const p = state.profiles.find((x) => x.profileId === profileId);
+      if (!p) return;
+      p.deviceId = null;
+      p.deviceName = '';
+      saveProfiles();
+      const live = state.athletes.find((a) => a.profileId === profileId);
+      if (live) {
+        live.deviceId = null;
+        live.deviceName = '';
+      }
+      renderProfilesView();
+      renderGrid();
+      showToast(`Sensor von ${p.name} entkoppelt.`, 'info');
+    }
+
+    function requestDeleteProfile(profileId) {
+      const p = state.profiles.find((x) => x.profileId === profileId);
+      if (!p) return;
+      openConfirmModal(
+        `Profil „${p.name}“ löschen?`,
+        'Die gespeicherte Sensor-Zuordnung wird entfernt. Bereits gespeicherte Historie-Einheiten bleiben erhalten.',
+        [
+          { label: 'Abbrechen', cls: 'btn-outline', onClick: closeConfirmModal },
+          { label: 'Löschen', cls: 'btn-danger', onClick: () => {
+            closeConfirmModal();
+            state.profiles = state.profiles.filter((x) => x.profileId !== profileId);
+            saveProfiles();
+            removeActiveAthlete(profileId);
+            renderAll();
+            showToast(`Profil ${p.name} gelöscht.`, 'info');
+          }},
+        ]
+      );
+    }
+
+    function openProfileModal(profileId, activeAthleteId = '') {
+      const p = profileId ? state.profiles.find((x) => x.profileId === profileId) : null;
+      document.getElementById('profileModalTitle').textContent = p ? 'Profil & Zuordnung bearbeiten' : 'Neues Läufer-Profil';
+      document.getElementById('pmProfileId').value = p ? p.profileId : '';
+      document.getElementById('pmActiveAthleteId').value = activeAthleteId || '';
+      document.getElementById('pmName').value = p ? p.name : '';
+      document.getElementById('pmBand').value = p ? p.bandNumber : String(state.profiles.length + 1);
+      document.getElementById('pmHfMax').value = p ? p.hfMax : 195;
+
+      const devInfo = document.getElementById('pmDeviceInfo');
+      devInfo.textContent = p && p.deviceId ? `Gekoppelter Sensor: ${p.deviceName || 'BLE'} (${shortDeviceId(p.deviceId)})` : 'Noch kein BLE-Sensor zugeordnet.';
+
+      // Option: Aktiven neuen Sensor einem bestehenden Profil ohne Sensor zuweisen
+      const assignWrap = document.getElementById('pmAssignExistingWrap');
+      const assignSel = document.getElementById('pmAssignExisting');
+      const freeProfiles = state.profiles.filter((x) => !x.deviceId && (!p || x.profileId !== p.profileId));
+      if (p && p.deviceId && freeProfiles.length > 0) {
+        assignSel.innerHTML = `<option value="">– Aktuelles Profil behalten –</option>` +
+          freeProfiles.map((fp) => `<option value="${fp.profileId}">${esc(fp.name)} (Band #${esc(fp.bandNumber)}, HFmax ${fp.hfMax})</option>`).join('');
+        assignWrap.classList.remove('hidden');
+      } else {
+        assignWrap.classList.add('hidden');
+      }
+
+      document.getElementById('pmRemoveBtn').classList.toggle('hidden', !activeAthleteId);
+      document.getElementById('profileModal').classList.remove('hidden');
+    }
+
+    function onSelectExistingProfileInModal() {
+      const targetId = document.getElementById('pmAssignExisting').value;
+      if (!targetId) return;
+      const fp = state.profiles.find((x) => x.profileId === targetId);
+      if (fp) {
+        document.getElementById('pmName').value = fp.name;
+        document.getElementById('pmBand').value = fp.bandNumber;
+        document.getElementById('pmHfMax').value = fp.hfMax;
+      }
+    }
+
+    function closeProfileModal() {
+      document.getElementById('profileModal').classList.add('hidden');
+    }
+
+    function saveProfileModal(ev) {
+      ev.preventDefault();
+      const profileId = document.getElementById('pmProfileId').value;
+      const activeId = document.getElementById('pmActiveAthleteId').value;
+      const assignTargetId = document.getElementById('pmAssignExistingWrap').classList.contains('hidden')
+        ? ''
+        : document.getElementById('pmAssignExisting').value;
+
+      const name = document.getElementById('pmName').value.trim() || 'Läufer';
+      const bandNumber = document.getElementById('pmBand').value.trim() || '–';
+      const hfMax = Math.max(120, Math.min(230, parseInt(document.getElementById('pmHfMax').value, 10) || 195));
+
+      if (assignTargetId && profileId) {
+        // Sensor auf bestehendes Profil übertragen
+        const oldP = state.profiles.find((x) => x.profileId === profileId);
+        const targetP = state.profiles.find((x) => x.profileId === assignTargetId);
+        if (oldP && targetP) {
+          targetP.deviceId = oldP.deviceId;
+          targetP.deviceName = oldP.deviceName;
+          targetP.name = name;
+          targetP.bandNumber = bandNumber;
+          targetP.hfMax = hfMax;
+          state.profiles = state.profiles.filter((x) => x.profileId !== oldP.profileId);
+          const live = state.athletes.find((a) => a.id === activeId);
+          if (live) {
+            live.id = targetP.profileId;
+            live.profileId = targetP.profileId;
+            live.name = targetP.name;
+            live.bandNumber = targetP.bandNumber;
+            live.hfMax = targetP.hfMax;
+          }
+          saveProfiles();
+        }
+      } else {
+        const saved = upsertProfile({ profileId: profileId || null, name, bandNumber, hfMax });
+        const live = state.athletes.find((a) => a.profileId === saved.profileId || a.id === activeId);
+        if (live) {
+          live.name = saved.name;
+          live.bandNumber = saved.bandNumber;
+          live.hfMax = saved.hfMax;
+        }
+      }
+
+      closeProfileModal();
+      renderAll();
+      showToast(`Profil „${name}“ gespeichert.`, 'success');
+    }
+
+    function removeActiveAthleteFromModal() {
+      const activeId = document.getElementById('pmActiveAthleteId').value;
+      if (activeId) removeActiveAthlete(activeId);
+      closeProfileModal();
+      renderAll();
+      showToast('Athlet aus der Live-Ansicht entfernt (Profil bleibt gespeichert).', 'info');
+    }
+
+    function removeActiveAthlete(id) {
+      const idx = state.athletes.findIndex((a) => a.id === id || a.profileId === id);
+      if (idx === -1) return;
+      const a = state.athletes[idx];
+      stopReconnect(a);
+      try { if (a.device?.gatt?.connected) a.device.gatt.disconnect(); } catch (_) {}
+      state.athletes.splice(idx, 1);
+      state.staggerQueue = state.staggerQueue.filter((q) => q.athleteId !== a.id);
+      updateStaggerBanner();
+    }
+
+    // ==========================================================================
+    // BESTÄTIGUNGS-MODAL & TOASTS & HELPER
+    // ==========================================================================
+    function openConfirmModal(title, message, buttons) {
+      document.getElementById('cmTitle').textContent = title;
+      document.getElementById('cmMessage').textContent = message;
+      const btnWrap = document.getElementById('cmButtons');
+      btnWrap.innerHTML = '';
+      buttons.forEach((b) => {
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.className = `btn btn-sm ${b.cls}`;
+        el.textContent = b.label;
+        el.onclick = b.onClick;
+        btnWrap.appendChild(el);
+      });
+      document.getElementById('confirmModal').classList.remove('hidden');
+    }
+
+    function closeConfirmModal() {
+      document.getElementById('confirmModal').classList.add('hidden');
+    }
+
+    function showToast(msg, type = 'info') {
+      const c = document.getElementById('toastContainer');
+      const d = document.createElement('div');
+      d.className = `toast ${type}`;
+      d.textContent = msg;
+      c.appendChild(d);
       setTimeout(() => {
-        toast.style.opacity = '0';
-        toast.style.transform = 'translateY(8px)';
-        setTimeout(() => toast.remove(), 300);
+        d.style.opacity = '0';
+        setTimeout(() => d.remove(), 250);
       }, 3200);
     }
 
-    function escapeHtml(str) {
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+    function esc(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
   </script>
 </body>
