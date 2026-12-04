@@ -441,8 +441,81 @@
     }
     .cl831-sessions {
       display: flex;
-      flex-wrap: wrap;
+      flex-direction: column;
       gap: 6px;
+      max-height: 220px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .cl831-session-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+      font-size: 0.8rem;
+      flex-wrap: wrap;
+    }
+    .cl831-session-row.imported {
+      border-color: var(--success);
+      background: rgba(16, 185, 129, 0.1);
+    }
+    .cl831-filter-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 0.78rem;
+      font-weight: 800;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+    }
+    .cl831-filter-bar label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+    .cl831-progress-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 10px;
+      border-radius: 10px;
+      background: rgba(37, 99, 235, 0.14);
+      border: 1px solid var(--primary);
+    }
+    .cl831-progress-track {
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      overflow: hidden;
+    }
+    .cl831-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--success);
+      transition: width 0.2s ease;
+    }
+    .sparkline-box {
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 12px;
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+    }
+    .sparkline-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
     }
     .gatt-status-box {
       padding: 10px 12px;
@@ -759,6 +832,31 @@
           <button type="button" class="btn btn-sm btn-outline" onclick="clearCl831Log()">🧹 Log leeren</button>
         </div>
 
+        <!-- Filter für 0x15 Keep-Alive Heartbeat -->
+        <div class="cl831-filter-bar">
+          <label for="cl831Filter0x15">
+            <input id="cl831Filter0x15" type="checkbox" checked onchange="toggleCl831Filter0x15(this.checked)" />
+            <span>0x15 Live-Heartbeat ausblenden</span>
+          </label>
+          <span id="cl831FilteredBadge" class="pill tabular">0x15 gefiltert: 0</span>
+        </div>
+
+        <!-- Batch-Import Steuerung & Fortschritt -->
+        <div id="cl831BatchControls" class="hidden" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+          <button type="button" id="cl831BatchImportBtn" class="btn btn-sm btn-success" style="flex:1 1 220px;" onclick="runCl831BatchImport()">📥 Alle neuen Einheiten importieren</button>
+          <button type="button" id="cl831BatchCancelBtn" class="btn btn-sm btn-danger hidden" onclick="cancelCl831BatchImport()">⏹ Abbrechen</button>
+        </div>
+
+        <div id="cl831BatchProgress" class="cl831-progress-wrap hidden">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:0.8rem; font-weight:800;">
+            <span id="cl831BatchStatusText">Importiere…</span>
+            <span id="cl831BatchPctText" class="tabular">0%</span>
+          </div>
+          <div class="cl831-progress-track">
+            <div id="cl831BatchProgressFill" class="cl831-progress-fill"></div>
+          </div>
+        </div>
+
         <div id="cl831FoundSessions" class="cl831-sessions hidden"></div>
         <div id="cl831Log" class="cl831-log">Noch keine CL831-Protokolldaten. Starte „🧪 CL831 Speicher abfragen (Read-Only)“.</div>
       </div>
@@ -914,7 +1012,7 @@
       const body = [0xFF, length & 0xFF, cmd & 0xFF, ...payload.map((b) => b & 0xFF)];
       let sum = 0;
       for (let i = 0; i < body.length; i++) sum += body[i];
-      const checksum = ((-sum) ^ 0x3A) & 0xFF;
+      const checksum = (((-sum) & 0xFF) ^ 0x3A) & 0xFF;
       return new Uint8Array([...body, checksum]);
     }
 
@@ -967,6 +1065,11 @@
       cl831Logs: [],
       cl831RxCount: 0,
       cl831FoundTimestamps: new Map(),
+      cl831Filter0x15: true,
+      cl831Filtered0x15Count: 0,
+      cl831ActiveFetch: null,
+      cl831BatchRunning: false,
+      cl831BatchCancel: false,
     };
 
     /* ==========================================================================
@@ -1566,87 +1669,87 @@
 
             <div class="ath-timer-box">
               <div class="ath-timer-top">
-                <span>${a.running ? 'Läuft' : (a.finished ? 'Im Ziel' : 'Bereit')} (${state.settings.totalDist} m)</span>
-                <span class="tabular">${a.finished ? formatPace(a.elapsedMs, state.settings.totalDist) : ''}</span>
-              </div>
-              <div id="athTime_${a.id}" class="ath-timer-val tabular">${formatTime(nowMs)}</div>
-
-              <div class="ath-actions">
-                ${!a.running && !a.finished
-                  ? `<button class="btn btn-sm btn-success" style="grid-column:span 2;" onclick="startSingleAthlete('${a.id}')">▶ Start</button>`
-                  : a.running
-                    ? `<button class="btn btn-sm btn-primary" onclick="recordSplit('${a.id}', false)">⏱ Split</button>
-                       <button class="btn btn-sm btn-danger" onclick="finishAthlete('${a.id}')">🏁 Ziel</button>`
-                    : `<button class="btn btn-sm btn-outline" style="grid-column:span 2;" onclick="startSingleAthlete('${a.id}')">▶ Neuer Lauf</button>`
-                }
-              </div>
-
-              ${(a.recoveryActive || a.hrr60 || a.hrr120) ? `
-                <div class="rec-box">
-                  <div class="rec-row">
-                    <span>Erholung (HRR):</span>
-                    <span id="athRec_${a.id}" class="tabular">${a.recoveryActive ? Math.floor((performance.now() - a.recoveryStartPerf) / 1000) + ' s' : 'Fertig'}</span>
-                  </div>
-                  <div class="rec-row tabular">
-                    <span>60s: ${a.hrr60 ? `${a.hrr60.hr} bpm (${a.hrr60.drop !== null ? '-' + a.hrr60.drop : '–'})` : '…'}</span>
-                    <span>120s: ${a.hrr120 ? `${a.hrr120.hr} bpm (${a.hrr120.drop !== null ? '-' + a.hrr120.drop : '–'})` : '…'}</span>
-                  </div>
-                </div>
-              ` : ''}
-
-              ${a.splits.length > 0 ? `
-                <div class="splits-mini">
-                  <table>
-                    <thead><tr><th>Dist</th><th>Lap</th><th>Gesamt</th><th>HF</th></tr></thead>
-                    <tbody>${splitsRows}</tbody>
-                  </table>
-                </div>
-              ` : ''}
-            </div>
-          </article>
-        `;
-      }).join('');
-    }
-
-    function saveCurrentSessionToHistory() {
-      const withData = state.athletes.filter((a) => a.splits.length > 0 || a.elapsedMs > 0);
-      if (withData.length === 0) {
-        showToast('Noch keine Zeiten oder Splits zum Speichern vorhanden.', 'warning');
-        return;
+    function renderCl831SparklineSvg(samples) {
+      if (!Array.isArray(samples) || samples.length < 2) {
+        return `<div style="font-size:0.78rem; color:var(--text-muted);">Zu wenige Messpunkte für eine Herzfrequenz-Kurve.</div>`;
       }
-      const titleInput = document.getElementById('sessionTitleInput');
-      const title = (titleInput.value || '').trim() || `${state.settings.totalDist}m Einheit`;
-      const entry = {
-        id: 'sess_' + Date.now(),
-        dateIso: new Date().toISOString(),
-        title,
-        totalDist: state.settings.totalDist,
-        athletes: withData.map((a) => ({
-          name: a.name,
-          bandNumber: a.bandNumber,
-          elapsedMs: a.elapsedMs || (a.splits.length ? a.splits[a.splits.length - 1].totalMs : 0),
-          splits: a.splits,
-          hrr60: a.hrr60,
-          hrr120: a.hrr120,
-        })),
-      };
+      const width = 320;
+      const height = 74;
+      const padX = 6;
+      const padY = 8;
+      const minVal = Math.min(...samples);
+      const maxVal = Math.max(...samples);
+      const span = Math.max(10, maxVal - minVal);
+      const step = Math.max(1, Math.floor(samples.length / 160));
+      const pts = [];
+      for (let i = 0; i < samples.length; i += step) {
+        const x = padX + (i / (samples.length - 1)) * (width - padX * 2);
+        const y = height - padY - ((samples[i] - minVal) / span) * (height - padY * 2);
+        pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+      }
+      const lastIdx = samples.length - 1;
+      const lastX = (padX + (width - padX * 2)).toFixed(1);
+      const lastY = (height - padY - ((samples[lastIdx] - minVal) / span) * (height - padY * 2)).toFixed(1);
+      if (!pts[pts.length - 1].startsWith(lastX + ',')) {
+        pts.push(`${lastX},${lastY}`);
+      }
+      const areaPts = `${padX},${height - padY} ${pts.join(' ')} ${lastX},${height - padY}`;
 
-      state.history.unshift(entry);
-      saveHistory();
-      titleInput.value = '';
-      showToast(`Einheit „${title}“ in der Historie gespeichert.`, 'success');
+      return `
+        <svg viewBox="0 0 ${width} ${height}" style="width:100%; height:78px; display:block;" role="img" aria-label="Herzfrequenz-Verlauf">
+          <polygon points="${areaPts}" fill="rgba(225, 29, 72, 0.16)"></polygon>
+          <polyline points="${pts.join(' ')}" fill="none" stroke="#f43f5e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></polyline>
+        </svg>
+      `;
     }
 
     function renderHistoryView() {
       const list = document.getElementById('historyList');
       if (state.history.length === 0) {
-        list.innerHTML = `<div class="empty-state"><strong>Noch keine gespeicherten Einheiten.</strong><p style="color:var(--text-muted); margin-top:6px; font-size:0.86rem;">Speichere nach einem Lauf die Zeiten über „💾 Einheit in Historie speichern“.</p></div>`;
+        list.innerHTML = `<div class="empty-state"><strong>Noch keine gespeicherten Einheiten.</strong><p style="color:var(--text-muted); margin-top:6px; font-size:0.86rem;">Speichere nach einem Lauf die Zeiten über „💾 Einheit in Historie speichern“ oder importiere Einheiten direkt vom CL831-Sensor.</p></div>`;
         return;
       }
 
       list.innerHTML = state.history.map((item) => {
         const expanded = state.expandedHistoryIds.has(item.id);
-        const dt = new Date(item.dateIso).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+        const dt = new Date(item.dateIso || item.date).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+
+        if (item.source === 'cl831') {
+          const sampleCount = Array.isArray(item.hrSamples) ? item.hrSamples.length : 0;
+          return `
+            <div class="history-item">
+              <div class="history-head" onclick="toggleHistoryExpand('${item.id}')">
+                <div>
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <span class="pill" style="background:rgba(245, 158, 11, 0.2); border:1px solid var(--warning); color:var(--text);">⌚ CL831 Speicher</span>
+                    <span style="font-weight:900; font-size:1rem;">${escapeHtml(item.athleteName || item.deviceName || 'sPulse')}</span>
+                  </div>
+                  <div style="font-size:0.78rem; color:var(--text-muted); margin-top:4px;" class="tabular">
+                    ${dt} · Dauer: ${formatTime(item.durationMs)} · Ø ${item.avgHr ?? '–'} bpm · Max ${item.maxHr ?? '–'} · Min ${item.minHr ?? '–'}
+                  </div>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center;">
+                  <button class="btn btn-sm btn-danger" onclick="event.stopPropagation(); deleteHistoryItem('${item.id}')">🗑 Löschen</button>
+                </div>
+              </div>
+              ${expanded ? `
+                <div class="history-body">
+                  <div class="sparkline-box">
+                    <div class="sparkline-stats">
+                      <span class="pill tabular">Ø ${item.avgHr ?? '–'} bpm</span>
+                      <span class="pill tabular">Max ${item.maxHr ?? '–'} bpm</span>
+                      <span class="pill tabular">Min ${item.minHr ?? '–'} bpm</span>
+                      <span class="pill tabular">${sampleCount} Messwerte</span>
+                      <span class="pill">Sensor: ${escapeHtml(item.deviceName || shortDeviceId(item.deviceId))}</span>
+                    </div>
+                    ${renderCl831SparklineSvg(item.hrSamples)}
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          `;
+        }
+
         const rows = (item.athletes || []).map((a) => `
           <tr>
             <td><strong>${escapeHtml(a.name)}</strong> (#${escapeHtml(a.bandNumber || '–')})</td>
@@ -1662,7 +1765,7 @@
             <div class="history-head" onclick="toggleHistoryExpand('${item.id}')">
               <div>
                 <div style="font-weight:900; font-size:1rem;">${escapeHtml(item.title)}</div>
-                <div style="font-size:0.78rem; color:var(--text-muted);">${dt} · ${item.totalDist} m · ${item.athletes.length} Athlet(en)</div>
+                <div style="font-size:0.78rem; color:var(--text-muted);">${dt} · ${item.totalDist} m · ${(item.athletes || []).length} Athlet(en)</div>
               </div>
               <div style="display:flex; gap:8px; align-items:center;">
                 <button class="btn btn-sm btn-danger" onclick="event.stopPropagation(); deleteHistoryItem('${item.id}')">🗑 Löschen</button>
@@ -2221,46 +2324,99 @@
     function clearCl831Log() {
       state.cl831Logs = [];
       state.cl831RxCount = 0;
+      state.cl831Filtered0x15Count = 0;
       state.cl831FoundTimestamps.clear();
       const logEl = document.getElementById('cl831Log');
       if (logEl) logEl.textContent = 'Log geleert.';
+      updateCl831FilteredBadge();
       renderCl831FoundSessions();
       const copyBtn = document.getElementById('gattCopyBtn');
       if (copyBtn && !state.lastGattReport) copyBtn.disabled = true;
     }
 
+    function toggleCl831Filter0x15(checked) {
+      state.cl831Filter0x15 = !!checked;
+    }
+
+    function updateCl831FilteredBadge() {
+      const el = document.getElementById('cl831FilteredBadge');
+      if (el) el.textContent = `0x15 gefiltert: ${state.cl831Filtered0x15Count}`;
+    }
+
+    function isCl831SessionImported(unixTs, deviceId) {
+      return state.history.some(
+        (h) => h.source === 'cl831' && Number(h.cl831Ts) === Number(unixTs) && (!deviceId || h.deviceId === deviceId)
+      );
+    }
+
     function renderCl831FoundSessions() {
       const wrap = document.getElementById('cl831FoundSessions');
+      const batchControls = document.getElementById('cl831BatchControls');
+      const batchBtn = document.getElementById('cl831BatchImportBtn');
       if (!wrap) return;
+
       if (state.cl831FoundTimestamps.size === 0) {
         wrap.classList.add('hidden');
+        if (batchControls) batchControls.classList.add('hidden');
         wrap.innerHTML = '';
         return;
       }
-      wrap.classList.remove('hidden');
+
+      const devId = state.gattDiagDevice ? state.gattDiagDevice.id : '';
       const items = Array.from(state.cl831FoundTimestamps.entries()).sort((a, b) => b[0] - a[0]);
-      wrap.innerHTML = items.map(([unixTs, label]) => `
-        <button type="button" class="btn btn-sm btn-success" onclick="fetchCl831Session(${unixTs})">
-          📥 Einheit ${escapeHtml(label)} abrufen (0x22)
-        </button>
-      `).join('');
+      const newCount = items.filter(([ts]) => !isCl831SessionImported(ts, devId)).length;
+
+      wrap.classList.remove('hidden');
+      if (batchControls) batchControls.classList.remove('hidden');
+      if (batchBtn) {
+        batchBtn.disabled = state.cl831BatchRunning || newCount === 0;
+        batchBtn.textContent = newCount > 0
+          ? `📥 Alle neuen Einheiten importieren (${newCount})`
+          : `✅ Alle ${items.length} Einheiten bereits importiert`;
+      }
+
+      wrap.innerHTML = items.map(([unixTs, label]) => {
+        const imported = isCl831SessionImported(unixTs, devId);
+        return `
+          <div class="cl831-session-row ${imported ? 'imported' : ''}">
+            <div>
+              <strong class="tabular">${escapeHtml(label)}</strong>
+              ${imported ? '<span class="pill" style="margin-left:6px; background:var(--success-dark); color:#fff;">✅ Importiert</span>' : ''}
+            </div>
+            <button type="button" class="btn btn-sm ${imported ? 'btn-outline' : 'btn-success'}" ${state.cl831BatchRunning ? 'disabled' : ''} onclick="fetchAndImportCl831Session(${unixTs})">
+              ${imported ? '🔄 Erneut abrufen' : '📥 Abrufen & Importieren'}
+            </button>
+          </div>
+        `;
+      }).join('');
     }
 
     function handleCl831Notification(shortName, dataView) {
-      state.cl831RxCount++;
       const bytes = new Uint8Array(dataView.buffer, dataView.byteOffset, dataView.byteLength);
+      const isFrame = bytes.length >= 4 && bytes[0] === 0xFF;
+      const cmd = isFrame ? bytes[2] : null;
+
+      // 0x15 Keep-Alive Heartbeat bei aktivem Filter unterdrücken
+      if (cmd === 0x15 && state.cl831Filter0x15) {
+        state.cl831Filtered0x15Count++;
+        updateCl831FilteredBadge();
+        return;
+      }
+
+      state.cl831RxCount++;
       const hex = bytesToHex(dataView);
       let info = '';
 
-      if (bytes.length >= 4 && bytes[0] === 0xFF) {
+      if (isFrame) {
         const len = bytes[1];
-        const cmd = bytes[2];
         const cmdHex = '0x' + cmd.toString(16).padStart(2, '0').toUpperCase();
         info = ` | Frame len=${len} cmd=${cmdHex}`;
 
         // End-Marker 0xFF 0xFF 0xFF 0xFF erkennen
+        let isEndMarker = false;
         for (let i = 3; i <= bytes.length - 4; i++) {
           if (bytes[i] === 0xFF && bytes[i + 1] === 0xFF && bytes[i + 2] === 0xFF && bytes[i + 3] === 0xFF) {
+            isEndMarker = true;
             info += ' [END-MARKER]';
             break;
           }
@@ -2288,144 +2444,202 @@
           }
         }
 
-        // BPM-Auswertung bei Einzelabruf 0x22
-        if (cmd === 0x22 && bytes.length > 5) {
-          const bpmCandidates = [];
-          for (let i = 4; i < bytes.length - 1; i++) {
-            if (bytes[i] >= 35 && bytes[i] <= 230) bpmCandidates.push(bytes[i]);
-          }
-          if (bpmCandidates.length > 0) {
-            info += ` | BPM-Werte: [${bpmCandidates.join(', ')}]`;
+        // 0x22 Einzel-Einheit abrufen & sammeln
+        if (cmd === 0x22) {
+          const fetchCtx = state.cl831ActiveFetch;
+          if (isEndMarker) {
+            if (fetchCtx) fetchCtx.finish();
+          } else if (bytes.length > 4) {
+            // Prüfen, ob Bytes 3..6 ein gültiger Unix-Zeitstempel (2020-2035) sind
+            let startIdx = 3;
+            if (bytes.length >= 8) {
+              const maybeTs = ((bytes[3] << 24) >>> 0) + (bytes[4] << 16) + (bytes[5] << 8) + bytes[6];
+              if (maybeTs >= 1577836800 && maybeTs <= 2082758400) {
+                startIdx = 7;
+              }
+            }
+            const bpmValues = [];
+            for (let i = startIdx; i < bytes.length - 1; i++) {
+              const b = bytes[i];
+              if (b >= 30 && b <= 230) bpmValues.push(b);
+            }
+            if (bpmValues.length > 0) {
+              info += ` | +${bpmValues.length} BPM-Werte`;
+              if (fetchCtx) {
+                fetchCtx.samples.push(...bpmValues);
+                fetchCtx.resetTimeout();
+              }
+            } else if (fetchCtx) {
+              fetchCtx.resetTimeout();
+            }
           }
         }
       }
 
       cl831AppendLog(`RX (${shortName}): ${hex}${info}`);
     }
+    function saveImportedCl831Session(unixTs, samples) {
+      const device = state.gattDiagDevice;
+      const deviceId = device ? device.id : '';
+      const deviceName = (device && device.name) ? device.name : 'Sportstech sPulse';
+      const matchedProfile = state.profiles.find((p) => p.deviceId && p.deviceId === deviceId);
+      const athleteName = matchedProfile ? matchedProfile.name : deviceName;
 
-    async function ensureCl831Connection() {
-      if (!('bluetooth' in navigator)) {
-        throw new Error('Web Bluetooth wird in diesem Browser nicht unterstützt.');
-      }
+      const sum = samples.reduce((acc, v) => acc + v, 0);
+      const avgHr = Math.round(sum / samples.length);
+      const maxHr = Math.max(...samples);
+      const minHr = Math.min(...samples);
+      const durationMs = samples.length * 1000;
+      const isoDate = new Date(unixTs * 1000).toISOString();
 
-      let device = state.gattDiagDevice;
-      let server = state.gattDiagServer;
+      // Vorhandenen Eintrag mit gleichem cl831Ts + deviceId ggf. ersetzen
+      state.history = state.history.filter(
+        (h) => !(h.source === 'cl831' && Number(h.cl831Ts) === Number(unixTs) && h.deviceId === deviceId)
+      );
 
-      if (!device || !device.gatt || !device.gatt.connected) {
-        cl831AppendLog('Kein Gerät im Diagnose-Modal verbunden – öffne BLE-Auswahldialog…');
-        device = await navigator.bluetooth.requestDevice({
-          filters: [{ services: [HR_SERVICE_UUID] }],
-          optionalServices: [HR_SERVICE_UUID, BATTERY_SERVICE_UUID, DEVICE_INFO_UUID, CHILEAF_CUSTOM_UUID],
-        });
-        server = await device.gatt.connect();
-        state.gattDiagDevice = device;
-        state.gattDiagServer = server;
-        state.cl831RxChar = null;
-        state.cl831SubscribedDeviceId = null;
-        updateGattDisconnectButton();
+      const entry = {
+        id: `cl831_${unixTs}_${Date.now()}`,
+        source: 'cl831',
+        cl831Ts: unixTs,
+        deviceId,
+        deviceName,
+        date: isoDate,
+        dateIso: isoDate,
+        title: `CL831 Einheit (${athleteName})`,
+        athleteName,
+        avgHr,
+        maxHr,
+        minHr,
+        durationMs,
+        hrSamples: samples,
+      };
 
-        device.addEventListener('gattserverdisconnected', () => {
-          state.gattDiagServer = null;
-          state.cl831RxChar = null;
-          state.cl831SubscribedDeviceId = null;
-          updateGattDisconnectButton();
-          cl831AppendLog('Verbindung zum CL831 getrennt.');
-        });
-        cl831AppendLog(`Verbunden mit ${device.name || 'BLE-Sensor'} (${shortDeviceId(device.id)}).`);
-      }
+      state.history.unshift(entry);
+      state.history.sort((a, b) => new Date(b.dateIso || b.date).getTime() - new Date(a.dateIso || a.date).getTime());
+      saveHistory();
+      renderHistoryView();
+      renderCl831FoundSessions();
+      return entry;
+    }
 
-      if (state.cl831RxChar && state.cl831SubscribedDeviceId === device.id) {
-        return state.cl831RxChar;
-      }
-
-      const customSvc = await server.getPrimaryService(CHILEAF_CUSTOM_UUID);
-      const rxChar = await customSvc.getCharacteristic(CHILEAF_RX_UUID);
-
-      // TX-Notifications aktivieren (aae28f01 + optional aae21541 / aae21542)
-      const notifyTargets = [
-        { uuid: CHILEAF_TX_UUID, short: 'aae28f01' },
-        { uuid: CHILEAF_ALT1_UUID, short: 'aae21541' },
-        { uuid: CHILEAF_ALT2_UUID, short: 'aae21542' },
-      ];
-
-      for (const target of notifyTargets) {
+    function fetchCl831SessionSamples(unixTs) {
+      return new Promise(async (resolve, reject) => {
         try {
-          const ch = await customSvc.getCharacteristic(target.uuid);
-          await ch.startNotifications();
-          ch.addEventListener('characteristicvaluechanged', (ev) => {
-            handleCl831Notification(target.short, ev.target.value);
-          });
-          cl831AppendLog(`Notify aktiviert auf ${target.short}.`);
-        } catch (_) {
-          // Optionaler Kanal nicht vorhanden
+          const rxChar = await ensureCl831Connection();
+          const samples = [];
+          let finished = false;
+          let timerId = null;
+
+          const finish = () => {
+            if (finished) return;
+            finished = true;
+            if (timerId) clearTimeout(timerId);
+            state.cl831ActiveFetch = null;
+            resolve(samples);
+          };
+
+          const resetTimeout = () => {
+            if (timerId) clearTimeout(timerId);
+            timerId = setTimeout(finish, 3500);
+          };
+
+          state.cl831ActiveFetch = { unixTs, samples, finish, resetTimeout };
+          resetTimeout();
+
+          const t3 = (unixTs >>> 24) & 0xFF;
+          const t2 = (unixTs >>> 16) & 0xFF;
+          const t1 = (unixTs >>> 8) & 0xFF;
+          const t0 = unixTs & 0xFF;
+          const frame = chileafBuildFrame(0x22, [0x01, t3, t2, t1, t0]);
+          await cl831WriteFrame(rxChar, frame, `Einheit abrufen 0x22 (${unixTs})`);
+        } catch (err) {
+          state.cl831ActiveFetch = null;
+          reject(err);
         }
-      }
-
-      state.cl831RxChar = rxChar;
-      state.cl831SubscribedDeviceId = device.id;
-      return rxChar;
+      });
     }
 
-    async function cl831WriteFrame(rxChar, frame, label) {
-      cl831AppendLog(`TX (aae28f02) [${label}]: ${bytesToHex(frame)}`);
-      if (typeof rxChar.writeValueWithoutResponse === 'function') {
-        try {
-          await rxChar.writeValueWithoutResponse(frame);
-          return;
-        } catch (_) {}
-      }
-      await rxChar.writeValue(frame);
-    }
-
-    async function runCl831MemoryTest() {
-      const btn = document.getElementById('cl831TestBtn');
-      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    async function fetchAndImportCl831Session(unixTs, silentToast = false) {
       try {
-        if (btn) btn.disabled = true;
-        state.cl831RxCount = 0;
-        cl831AppendLog('--- Starte CL831 Speicher-Test (Read-Only) ---');
-        const rxChar = await ensureCl831Connection();
-
-        await cl831WriteFrame(rxChar, chileafBuildFrame(0x21, [0x00]), 'HR-Historie Liste 0x21');
-        await wait(600);
-        await cl831WriteFrame(rxChar, chileafBuildFrame(0x16, [0x00]), 'Sport-/7-Tage-Historie 0x16');
-        await wait(600);
-        await cl831WriteFrame(rxChar, chileafBuildFrame(0x24, [0x00]), 'RR/HRV-Historie Liste 0x24');
-
-        cl831AppendLog('Warte 3 Sekunden auf Antworten vom Sensor…');
-        await wait(3000);
-
-        if (state.cl831RxCount > 0) {
-          cl831AppendLog(
-            `✅ Zusammenfassung: ${state.cl831RxCount} Paket(e) empfangen, ${state.cl831FoundTimestamps.size} gespeicherte Zeitstempel gefunden.`
-          );
-        } else {
-          cl831AppendLog('ℹ️ Zusammenfassung: Keine Antwort erhalten – Speicher ist leer oder die Firmware sperrt diese Befehle.');
+        const samples = await fetchCl831SessionSamples(unixTs);
+        if (samples.length === 0) {
+          cl831AppendLog(`ℹ️ Einheit ${unixTs}: Keine gültigen BPM-Werte empfangen.`);
+          if (!silentToast) showToast('Keine gültigen BPM-Werte für diese Einheit empfangen.', 'warning');
+          return null;
         }
+        const entry = saveImportedCl831Session(unixTs, samples);
+        cl831AppendLog(`✅ Importiert: ${entry.hrSamples.length} Werte, Ø ${entry.avgHr} bpm, Max ${entry.maxHr} bpm, Min ${entry.minHr} bpm.`);
+        if (!silentToast) {
+          showToast(`✅ Einheit importiert (${entry.hrSamples.length} Werte, Ø ${entry.avgHr} bpm, Max ${entry.maxHr} bpm)`, 'success');
+        }
+        return entry;
       } catch (err) {
-        if (err && err.name !== 'NotFoundError') {
-          cl831AppendLog(`❌ Fehler beim CL831 Speicher-Test: ${err.message || err}`);
-        } else {
-          cl831AppendLog('Scan abgebrochen (kein Gerät gewählt).');
-        }
-      } finally {
-        if (btn) btn.disabled = false;
+        cl831AppendLog(`❌ Fehler beim Import (${unixTs}): ${err.message || err}`);
+        if (!silentToast) showToast(`Fehler beim Abrufen: ${err.message || err}`, 'danger');
+        return null;
       }
     }
 
-    async function fetchCl831Session(unixTs) {
-      try {
-        const rxChar = await ensureCl831Connection();
-        const t3 = (unixTs >>> 24) & 0xFF;
-        const t2 = (unixTs >>> 16) & 0xFF;
-        const t1 = (unixTs >>> 8) & 0xFF;
-        const t0 = unixTs & 0xFF;
-        const frame = chileafBuildFrame(0x22, [0x01, t3, t2, t1, t0]);
-        await cl831WriteFrame(rxChar, frame, `Einheit abrufen 0x22 (${unixTs})`);
-        showToast('Abruf-Befehl 0x22 gesendet – siehe Protokoll-Log.', 'info');
-      } catch (err) {
-        cl831AppendLog(`❌ Fehler beim Abrufen der Einheit: ${err.message || err}`);
+    function cancelCl831BatchImport() {
+      state.cl831BatchCancel = true;
+      cl831AppendLog('⏹ Batch-Import wird nach der aktuellen Einheit abgebrochen…');
+    }
+
+    async function runCl831BatchImport() {
+      if (state.cl831BatchRunning) return;
+      const devId = state.gattDiagDevice ? state.gattDiagDevice.id : '';
+      const queue = Array.from(state.cl831FoundTimestamps.keys())
+        .sort((a, b) => b - a)
+        .filter((ts) => !isCl831SessionImported(ts, devId));
+
+      if (queue.length === 0) {
+        showToast('Alle gefundenen Einheiten wurden bereits importiert.', 'info');
+        return;
       }
+
+      state.cl831BatchRunning = true;
+      state.cl831BatchCancel = false;
+      const progressWrap = document.getElementById('cl831BatchProgress');
+      const statusText = document.getElementById('cl831BatchStatusText');
+      const pctText = document.getElementById('cl831BatchPctText');
+      const fillEl = document.getElementById('cl831BatchProgressFill');
+      const cancelBtn = document.getElementById('cl831BatchCancelBtn');
+
+      if (progressWrap) progressWrap.classList.remove('hidden');
+      if (cancelBtn) cancelBtn.classList.remove('hidden');
+      renderCl831FoundSessions();
+
+      let importedCount = 0;
+      for (let i = 0; i < queue.length; i++) {
+        if (state.cl831BatchCancel) break;
+        const ts = queue[i];
+        const pct = Math.round(((i) / queue.length) * 100);
+        if (statusText) statusText.textContent = `Importiere ${i + 1} von ${queue.length}…`;
+        if (pctText) pctText.textContent = `${pct}%`;
+        if (fillEl) fillEl.style.width = `${pct}%`;
+
+        const entry = await fetchAndImportCl831Session(ts, true);
+        if (entry) importedCount++;
+      }
+
+      const finalPct = state.cl831BatchCancel ? Math.round((importedCount / queue.length) * 100) : 100;
+      if (pctText) pctText.textContent = `${finalPct}%`;
+      if (fillEl) fillEl.style.width = `${finalPct}%`;
+      if (statusText) {
+        statusText.textContent = state.cl831BatchCancel
+          ? `Abgebrochen (${importedCount} importiert)`
+          : `Fertig: ${importedCount} von ${queue.length} Einheiten importiert`;
+      }
+
+      state.cl831BatchRunning = false;
+      if (cancelBtn) cancelBtn.classList.add('hidden');
+      renderCl831FoundSessions();
+      showToast(
+        state.cl831BatchCancel
+          ? `Batch-Import abgebrochen (${importedCount} Einheiten importiert).`
+          : `✅ Batch-Import abgeschlossen: ${importedCount} Einheiten importiert.`,
+        importedCount > 0 ? 'success' : 'info'
+      );
     }
 
     async function setCl831UtcTime() {

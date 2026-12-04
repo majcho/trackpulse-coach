@@ -1,51 +1,54 @@
-[Readme.md](https://github.com/user-attachments/files/35769757/Readme.md)
 # TrackPulse Coach
 
-**TrackPulse Coach** ist eine schlanke, direkt im Browser laufende Web-App für Trainerinnen und Trainer (speziell konzipiert für Mittelstreckengruppen auf der 400m-Bahn). Sie ermöglicht das gleichzeitige Auslesen von bis zu **10 Bluetooth-Herzfrequenzsensoren (BLE)** – wie z. B. den **Sportstech sPulse** Puls-Armbändern – ganz ohne App-Installation oder Benutzerkonto.
+**TrackPulse Coach** ist eine leichtgewichtige, eigenständige Single-File-Web-App (Zero-Dependency) für das Lauf- und Bahntraining (400m-Bahn). Sie verbindet sich per **Web Bluetooth (BLE)** direkt mit Herzfrequenz-Sensoren wie dem **Sportstech sPulse** und läuft komplett lokal im Browser – gehostet über GitHub Pages.
 
-👉 **Live-App öffnen:** [https://majcho.github.io/trackpulse-coach/](https://majcho.github.io/trackpulse-coach/)
-
----
-
-## Funktionen
-
-* **Live-Gruppenansicht (bis zu 10 Athleten):** Große, farbcodierte Kacheln im Stil professioneller Team-Pulssysteme.
-* **Herzfrequenzzonen (Z1–Z5):** Automatische Berechnung in Prozent der individuellen `HFmax` inklusive 60-Sekunden-Live-Sparkline.
-* **400m-Bahn Auto-Reconnect:** Bricht das Bluetooth-Signal auf der Gegengeraden ab, versucht die App automatisch alle 3 Sekunden die Verbindung wiederherzustellen, sobald die Athleten wieder in Reichweite kommen.
-* **Erholungspuls-Timer (60s / 120s):** Friert beim Zieleinlauf den Endpuls aller verbundenen Athleten ein und protokolliert automatisch den Erholungspuls sowie den Pulsabfall nach 60 (und optional 120) Sekunden.
-* **Sonnenlicht-Modus:** Umschaltbarer High-Contrast-Modus für optimale Ablesbarkeit bei direkter Sonne am Bahnrand.
-* **CSV-Export:** Alle erfassten Intervalle und Erholungspulse lassen sich mit einem Klick als Excel-kompatible CSV-Datei (`;` getrennt, UTF-8) herunterladen.
-* **Demo-Modus:** Simuliert 3× Sportstech sPulse inkl. 400m-Signalabbruch und Erholungsabfall zum sofortigen Testen ohne Sensoren.
-* **Lokale Profil-Speicherung:** Namen, Band-Nummern und `HFmax`-Werte werden lokal im Browser (`localStorage`) gespeichert.
+- **Live-App:** [https://majcho.github.io/trackpulse-coach/](https://majcho.github.io/trackpulse-coach/)
+- **Zielgerät:** Android-Smartphone (z. B. Samsung Galaxy S26 Ultra) mit **Google Chrome**
+- **Ziel-Sensoren:** Sportstech sPulse (Chileaf-Plattform, BLE Heart Rate Service `0x180D`)
 
 ---
 
-## Voraussetzungen & Einrichtung
+## Funktionsumfang
 
-Da die App die **Web Bluetooth API** nutzt, sind folgende Voraussetzungen nötig:
-
-* **Browser:** Google Chrome auf **Android** (z. B. Samsung Galaxy S26 Ultra), Windows, macOS oder ChromeOS. *(Hinweis: Safari auf iOS/iPadOS unterstützt aktuell kein Web Bluetooth.)*
-* **HTTPS:** Durch das Hosting über GitHub Pages ist diese Voraussetzung automatisch erfüllt.
-* **Berechtigungen:** Bluetooth sowie ggf. Standort / „Geräte in der Nähe“ müssen für Chrome erlaubt sein.
-
-> **Wichtig:** Kopple die **Sportstech sPulse** Armbänder **nicht** in den allgemeinen Android-Bluetooth-Einstellungen, sondern verbinde sie immer direkt in der Web-App über **„+ BLE-Sensor verbinden“**.
-
-### Tipp für den Bahnrand (Android / Samsung)
-1. Öffne [https://majcho.github.io/trackpulse-coach/](https://majcho.github.io/trackpulse-coach/) in **Google Chrome**.
-2. Tippe im Chrome-Menü (⋮) auf **„Zum Startbildschirm hinzufügen“**, um die App wie eine native Anwendung im Vollbild zu starten.
-3. Stelle in den Android-Einstellungen unter *Apps → Chrome → Akku* den Wert auf **„Nicht eingeschränkt“**, damit Bluetooth im Hintergrund nicht getrennt wird.
+- **Live-Herzfrequenz & Zonen:** Gleichzeitige Anzeige von bis zu 10 Athleten mit automatischer Farb-Codierung der Herzfrequenzzonen (Z1–Z5) basierend auf individueller `HFmax` sowie Akkustand (`0x180F`).
+- **400m-Bahn-Stoppuhr:**
+  - **Startmodi:** Massenstart, Einzelstart (pro Kachel) und Auto-Versatz (mit Countdown).
+  - **Splits & Ziel:** Konfigurierbare Gesamtdistanz (z. B. 200 m, 400 m, 800 m, 1000 m) und Split-Abschnitte (100 m / 200 m / 400 m) inkl. Pace-Berechnung (`/km`).
+  - **Erholungspuls (HRR):** Automatische Messung des Pulses und Pulsabfalls nach **60 s** und **120 s** im Ziel.
+- **Automatische Läufer ↔ Sensor-Zuordnung:** Bekannte BLE-Sensoren werden anhand ihrer Geräte-ID in `localStorage` (`trackpulse_profiles_v1`) gespeichert und beim erneuten Verbinden automatisch dem richtigen Athleten zugewiesen.
+- **Trainingshistorie & JSON-Backup:** Speicherung abgeschlossener Einheiten in `localStorage` (`trackpulse_history_v1`) sowie vollständiger Export/Import aller Profile, Einheiten und Einstellungen als JSON-Datei.
+- **Dark Mode & Sonnenlicht-Modus:** Umschaltbares High-Contrast-Theme für gute Ablesbarkeit im Stadion.
+- **Integrierte BLE GATT-Diagnose:** Liest Standard- und herstellereigene Dienste (inkl. Chileaf/sPulse `aae28f00-71b5-42a1-8c3c-f9cf6ac969d0`) aus und erstellt einen kopierbaren Diagnose-Bericht.
+- **Demo-Modus:** Simuliert 3 Läufer mit realistischen Live-Pulswerten zum Testen ohne Hardware.
 
 ---
 
-## Kurzanleitung im Training
+## Technische Details
 
-1. **Bänder nummerieren:** Klebe Nummern (z. B. `1`, `2`, `3`) auf die Sensoren.
-2. **Nacheinander verbinden:** Schalte zuerst nur Band 1 ein, tippe auf **„+ BLE-Sensor verbinden“** und benenne den Athleten über das Stift-Symbol. Wiederhole dies für die weiteren Bänder.
-3. **Erholungspuls messen:** Sobald die Gruppe das Intervall beendet, tippe auf **„Zieleinlauf / Pause starten“**. Die Athleten sollten die erste Minute der Trabpause im 10–15 m Radius um deinen Standort auslaufen.
-4. **Auswerten:** Nach dem Training kannst du das komplette Protokoll über **„CSV-Export“** sichern.
+| Komponente | Beschreibung |
+| :--- | :--- |
+| **Architektur** | Einzelne `index.html` (HTML, CSS, Vanilla JS – keine externen Bibliotheken) |
+| **Persistenz** | `localStorage` (`trackpulse_profiles_v1`, `trackpulse_history_v1`, `trackpulse_settings_v1`) |
+| **BLE Standard-Dienste** | Heart Rate (`0x180D`), Battery (`0x180F`), Device Information (`0x180A`) |
+| **BLE Custom-Dienst** | Chileaf / sPulse (`aae28f00-71b5-42a1-8c3c-f9cf6ac969d0`) |
+| **Hosting** | GitHub Pages (Branch `main`) |
 
 ---
 
-## Datenschutz
+## Voraussetzungen für Web Bluetooth (Android)
 
-TrackPulse Coach läuft **zu 100 % lokal im Browser**. Es werden keine Herzfrequenzdaten, Namen oder Protokolle an externe Server übertragen. Alle gespeicherten Athletenprofile und Trainingsprotokolle verbleiben ausschließlich im lokalen Speicher (`localStorage`) deines Endgeräts.
+1. **Browser:** Google Chrome auf Android (nicht Samsung Internet).
+2. **System:** **Bluetooth** und **Standort (GPS)** müssen in Android aktiviert sein.
+3. **Chrome-Berechtigungen:** Unter *Einstellungen → Apps → Chrome → Berechtigungen* müssen **Geräte in der Nähe** und **Standort** zugelassen sein.
+4. **Sensor-Status:** Das Sportstech sPulse muss **blau blinken** (nicht mit einer anderen App wie *X-Fitness* oder direkt in den Android-Bluetooth-Einstellungen gekoppelt sein).
+
+---
+
+## Projektstruktur
+
+```text
+trackpulse-coach/
+├── index.html          # Komplette Web-App (UI, Logik, BLE, GATT-Diagnose)
+├── README.md           # Projektübersicht & Dokumentation
+└── WORKFLOW.md         # Checkliste für Upload, Deployment & BLE-Prüfung
+```
