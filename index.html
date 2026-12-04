@@ -3,413 +3,194 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>TrackPulse Coach – 400m Stoppuhr, BLE &amp; CL831 Log-Import</title>
+  <title>TrackPulse Coach – 400m Stoppuhr, BLE &amp; CL831</title>
   <style>
-    /* ==========================================================================
-       DESIGN TOKENS & THEMES (Dark Mode + Sonnenlicht-Hochkontrast)
-       ========================================================================== */
     :root {
-      --bg: #0b1120;
-      --surface: #111827;
-      --surface-2: #1e293b;
-      --surface-3: #0f172a;
-      --border: #283548;
-      --border-strong: #3b4c66;
-      --text: #f8fafc;
-      --text-muted: #94a3b8;
-      --primary: #2563eb;
-      --primary-hover: #1d4ed8;
-      --success: #10b981;
-      --success-dark: #059669;
-      --warning: #f59e0b;
-      --danger: #ef4444;
-      --danger-dark: #dc2626;
-      --radius: 18px;
-      --radius-sm: 12px;
-      --shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
-
+      --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --surface-3: #0f172a;
+      --border: #283548; --border-strong: #3b4c66; --text: #f8fafc; --text-muted: #94a3b8;
+      --primary: #2563eb; --primary-hover: #1d4ed8; --success: #10b981; --success-dark: #059669;
+      --warning: #f59e0b; --danger: #ef4444; --danger-dark: #dc2626;
+      --radius: 16px; --radius-sm: 10px; --shadow: 0 8px 24px rgba(0,0,0,0.35);
       --z1-bg: #1e293b; --z1-border: #64748b; --z1-badge: #475569;
       --z2-bg: #172554; --z2-border: #3b82f6; --z2-badge: #2563eb;
       --z3-bg: #064e3b; --z3-border: #10b981; --z3-badge: #059669;
       --z4-bg: #431407; --z4-border: #f97316; --z4-badge: #ea580c;
       --z5-bg: #4c0519; --z5-border: #ef4444; --z5-badge: #dc2626;
     }
-
     html[data-theme="sunlight"] {
-      --bg: #ffffff;
-      --surface: #ffffff;
-      --surface-2: #e2e8f0;
-      --surface-3: #f8fafc;
-      --border: #475569;
-      --border-strong: #000000;
-      --text: #000000;
-      --text-muted: #1e293b;
-      --shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
-
+      --bg: #ffffff; --surface: #ffffff; --surface-2: #e2e8f0; --surface-3: #f8fafc;
+      --border: #475569; --border-strong: #000000; --text: #000000; --text-muted: #1e293b;
+      --shadow: 0 2px 10px rgba(0,0,0,0.14);
       --z1-bg: #ffffff; --z1-border: #334155; --z1-badge: #1e293b;
       --z2-bg: #eff6ff; --z2-border: #1d4ed8; --z2-badge: #1d4ed8;
       --z3-bg: #ecfdf5; --z3-border: #047857; --z3-badge: #047857;
       --z4-bg: #fff7ed; --z4-border: #c2410c; --z4-badge: #c2410c;
       --z5-bg: #fef2f2; --z5-border: #b91c1c; --z5-badge: #b91c1c;
     }
-
     * { box-sizing: border-box; margin: 0; padding: 0; }
-
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.4;
+      background: var(--bg); color: var(--text); line-height: 1.4; min-height: 100vh;
       -webkit-tap-highlight-color: transparent;
-      min-height: 100vh;
     }
-
     .tabular { font-variant-numeric: tabular-nums; }
     .hidden { display: none !important; }
-
-    .app-container {
-      max-width: 1200px;
-      margin: 0 auto;
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-
-    .card {
-      background: var(--surface);
-      border: 2px solid var(--border);
-      border-radius: var(--radius);
-      padding: 14px;
-      box-shadow: var(--shadow);
-    }
-
+    .app-container { max-width: 1180px; margin: 0 auto; padding: 12px; display: flex; flex-direction: column; gap: 14px; }
+    .card { background: var(--surface); border: 2px solid var(--border); border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow); }
     .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 7px;
-      min-height: 46px;
-      padding: 10px 14px;
-      border-radius: var(--radius-sm);
-      border: 2px solid transparent;
-      font-weight: 800;
-      font-size: 0.9rem;
-      cursor: pointer;
-      user-select: none;
-      transition: transform 0.08s ease, opacity 0.15s ease;
-      color: var(--text);
-      background: var(--surface-2);
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      min-height: 44px; padding: 9px 14px; border-radius: var(--radius-sm);
+      border: 2px solid transparent; font-weight: 800; font-size: 0.88rem;
+      cursor: pointer; user-select: none; color: var(--text); background: var(--surface-2);
     }
     .btn:active { transform: scale(0.97); }
     .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    .btn-sm { min-height: 40px; padding: 7px 11px; font-size: 0.82rem; border-radius: 10px; }
-    .btn-primary { background: var(--primary); color: #ffffff; }
-    .btn-primary:hover { background: var(--primary-hover); }
-    .btn-success { background: var(--success-dark); color: #ffffff; }
+    .btn-sm { min-height: 38px; padding: 6px 10px; font-size: 0.8rem; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-success { background: var(--success-dark); color: #fff; }
     .btn-warning { background: var(--warning); color: #020617; }
-    .btn-danger { background: var(--danger); color: #ffffff; }
-    .btn-danger:hover { background: var(--danger-dark); }
+    .btn-danger { background: var(--danger); color: #fff; }
     .btn-outline { background: transparent; border-color: var(--border-strong); color: var(--text); }
-
-    /* Navigation */
+    .pill {
+      display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px;
+      border-radius: 999px; font-size: 0.74rem; font-weight: 800; background: var(--surface-2); color: var(--text);
+    }
     .tab-nav {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 6px;
-      background: var(--surface);
-      border: 2px solid var(--border);
-      border-radius: var(--radius);
-      padding: 6px;
-      position: sticky;
-      top: 8px;
-      z-index: 40;
-      box-shadow: var(--shadow);
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+      background: var(--surface); border: 2px solid var(--border); border-radius: var(--radius);
+      padding: 6px; position: sticky; top: 8px; z-index: 40; box-shadow: var(--shadow);
     }
     .tab-btn {
-      min-height: 46px;
-      padding: 8px 6px;
-      border-radius: 12px;
-      border: 2px solid transparent;
-      background: transparent;
-      color: var(--text-muted);
-      font-weight: 900;
-      font-size: 0.82rem;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 5px;
-      flex-wrap: wrap;
+      min-height: 44px; padding: 8px 6px; border-radius: 10px; border: 2px solid transparent;
+      background: transparent; color: var(--text-muted); font-weight: 900; font-size: 0.82rem;
+      cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px; flex-wrap: wrap;
     }
-    .tab-btn.active { background: var(--primary); color: #ffffff; }
+    .tab-btn.active { background: var(--primary); color: #fff; }
     .badge-count {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-width: 20px;
-      height: 20px;
-      padding: 0 6px;
-      border-radius: 999px;
-      font-size: 0.72rem;
-      font-weight: 900;
-      background: rgba(255, 255, 255, 0.22);
+      display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px;
+      padding: 0 6px; border-radius: 999px; font-size: 0.72rem; font-weight: 900; background: rgba(255,255,255,0.22);
     }
     .tab-btn:not(.active) .badge-count { background: var(--surface-2); color: var(--text); }
-
-    /* Header */
     .header-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
-    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand { display: flex; align-items: center; gap: 10px; }
     .brand-icon {
-      width: 44px; height: 44px; border-radius: 14px;
-      background: linear-gradient(135deg, #ef4444, #f59e0b);
-      display: flex; align-items: center; justify-content: center;
-      color: #ffffff; font-size: 1.35rem; font-weight: 900; flex-shrink: 0;
+      width: 42px; height: 42px; border-radius: 12px; background: linear-gradient(135deg, #ef4444, #f59e0b);
+      display: flex; align-items: center; justify-content: center; color: #fff; font-size: 1.3rem; font-weight: 900;
     }
-    .brand h1 { font-size: 1.25rem; font-weight: 900; line-height: 1.1; }
-    .brand-meta { display: flex; align-items: center; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
-    .pill {
-      display: inline-flex; align-items: center; gap: 5px;
-      padding: 3px 10px; border-radius: 999px;
-      font-size: 0.74rem; font-weight: 800;
-      background: var(--surface-2); color: var(--text);
-    }
-    .header-toggles { display: flex; gap: 6px; flex-wrap: wrap; }
     .header-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
     .header-actions .btn { flex: 1 1 170px; }
-
-    /* Stoppuhr */
     .stopwatch-card { border-color: var(--primary); }
-    .sw-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
-    .sw-label {
-      font-size: 0.78rem; font-weight: 900; text-transform: uppercase;
-      letter-spacing: 0.05em; color: var(--primary); display: flex; align-items: center; gap: 8px;
-    }
-    .sw-display { font-size: clamp(2.4rem, 8vw, 3.5rem); font-weight: 900; line-height: 1; margin-top: 4px; }
-    .sw-controls-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; flex: 1; max-width: 580px; }
-    @media (min-width: 640px) { .sw-controls-grid { grid-template-columns: repeat(4, 1fr); } }
-
+    .sw-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .sw-display { font-size: clamp(2.3rem, 8vw, 3.4rem); font-weight: 900; line-height: 1; margin-top: 4px; }
+    .sw-controls { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; flex: 1; max-width: 560px; }
+    @media (min-width: 640px) { .sw-controls { grid-template-columns: repeat(4, 1fr); } }
     .stagger-banner {
-      margin-top: 12px; padding: 12px 14px; border-radius: var(--radius-sm);
-      background: rgba(37, 99, 235, 0.2); border: 2px solid var(--primary);
+      margin-top: 10px; padding: 10px 12px; border-radius: var(--radius-sm);
+      background: rgba(37,99,235,0.2); border: 2px solid var(--primary);
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
     }
-    .stagger-countdown-num { font-size: 1.7rem; font-weight: 900; color: var(--warning); }
-
-    .save-session-bar {
-      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-      background: var(--surface-3); border: 2px solid var(--border);
-      padding: 10px; border-radius: 12px; margin-top: 12px;
+    .save-bar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px;
+      background: var(--surface-3); border: 2px solid var(--border); padding: 10px; border-radius: 12px;
     }
-    .sw-section {
-      margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);
-      display: flex; flex-direction: column; gap: 12px;
-    }
+    .sw-config { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
     .config-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    .config-label { font-size: 0.75rem; font-weight: 900; text-transform: uppercase; color: var(--text-muted); min-width: 112px; }
+    .config-label { font-size: 0.74rem; font-weight: 900; text-transform: uppercase; color: var(--text-muted); min-width: 112px; }
     .chip-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .chip {
-      min-height: 40px; padding: 6px 12px; border-radius: 10px;
-      border: 2px solid var(--border); background: var(--surface-3);
-      color: var(--text); font-weight: 800; font-size: 0.84rem; cursor: pointer;
+      min-height: 38px; padding: 6px 11px; border-radius: 9px; border: 2px solid var(--border);
+      background: var(--surface-3); color: var(--text); font-weight: 800; font-size: 0.82rem; cursor: pointer;
     }
-    .chip.active { background: var(--primary); border-color: var(--primary); color: #ffffff; }
+    .chip.active { background: var(--primary); border-color: var(--primary); color: #fff; }
     .mode-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    .mode-tab {
-      min-height: 44px; padding: 8px 6px; border-radius: 12px;
-      border: 2px solid var(--border); background: var(--surface-3);
-      color: var(--text); font-weight: 800; font-size: 0.82rem; cursor: pointer;
-    }
-    .mode-tab.active { background: var(--primary); border-color: var(--primary); color: #ffffff; }
-
     .num-input, .text-input, .form-control {
-      min-height: 44px; padding: 8px 12px; border-radius: 10px;
-      border: 2px solid var(--border); background: var(--surface-3); color: var(--text);
-      font-weight: 700; font-size: 0.9rem;
+      min-height: 42px; padding: 8px 11px; border-radius: 10px; border: 2px solid var(--border);
+      background: var(--surface-3); color: var(--text); font-weight: 700; font-size: 0.88rem;
     }
-    .num-input { width: 88px; }
+    .num-input { width: 86px; }
     .text-input { flex: 1 1 200px; }
     .form-control { width: 100%; }
-
-    /* Athleten Grid */
-    .athlete-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+    .athlete-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
     @media (min-width: 640px) { .athlete-grid { grid-template-columns: repeat(2, 1fr); } }
     @media (min-width: 1024px) { .athlete-grid { grid-template-columns: repeat(3, 1fr); } }
-
     .athlete-tile {
       border-radius: var(--radius); border: 3px solid var(--z1-border); background: var(--z1-bg);
-      padding: 14px; display: flex; flex-direction: column; gap: 10px; box-shadow: var(--shadow);
+      padding: 13px; display: flex; flex-direction: column; gap: 9px; box-shadow: var(--shadow);
     }
-    .athlete-tile.z1 { background: var(--z1-bg); border-color: var(--z1-border); }
     .athlete-tile.z2 { background: var(--z2-bg); border-color: var(--z2-border); }
     .athlete-tile.z3 { background: var(--z3-bg); border-color: var(--z3-border); }
     .athlete-tile.z4 { background: var(--z4-bg); border-color: var(--z4-border); }
     .athlete-tile.z5 { background: var(--z5-bg); border-color: var(--z5-border); }
-
-    .tile-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-    .tile-name { font-size: 1.1rem; font-weight: 900; }
-    .tile-sub { font-size: 0.74rem; font-weight: 700; color: var(--text-muted); margin-top: 2px; }
-    .status-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
-    .dot-live { background: var(--success); }
-    .dot-off { background: var(--text-muted); }
-
-    .hr-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
-    .hr-big { font-size: 2.8rem; font-weight: 900; line-height: 0.95; }
-    .hr-unit { font-size: 0.76rem; font-weight: 800; color: var(--text-muted); margin-left: 3px; }
-    .zone-badge {
-      display: inline-block; padding: 4px 10px; border-radius: 8px;
-      font-size: 0.78rem; font-weight: 900; color: #ffffff; background: var(--z1-badge);
-    }
+    .hr-big { font-size: 2.7rem; font-weight: 900; line-height: 0.95; }
+    .zone-badge { padding: 4px 9px; border-radius: 8px; font-size: 0.76rem; font-weight: 900; color: #fff; background: var(--z1-badge); }
     .athlete-tile.z2 .zone-badge { background: var(--z2-badge); }
     .athlete-tile.z3 .zone-badge { background: var(--z3-badge); }
     .athlete-tile.z4 .zone-badge { background: var(--z4-badge); }
     .athlete-tile.z5 .zone-badge { background: var(--z5-badge); }
-
-    .hr-bar-track {
-      width: 100%; height: 8px; border-radius: 999px;
-      background: rgba(148, 163, 184, 0.22); overflow: hidden;
-    }
+    .hr-bar-track { width: 100%; height: 8px; border-radius: 999px; background: rgba(148,163,184,0.22); overflow: hidden; }
     .hr-bar-fill { height: 100%; width: 0%; background: var(--primary); transition: width 0.25s ease; }
-
-    .ath-timer-box {
-      background: rgba(0, 0, 0, 0.22); border: 1px solid var(--border);
-      border-radius: 12px; padding: 10px;
-    }
-    html[data-theme="sunlight"] .ath-timer-box { background: rgba(15, 23, 42, 0.05); }
-    .ath-timer-val { font-size: 1.65rem; font-weight: 900; line-height: 1.1; margin-top: 2px; }
-    .ath-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
-
-    .splits-mini {
-      margin-top: 8px; border-radius: 10px; overflow: hidden;
-      border: 1px solid var(--border); background: rgba(0, 0, 0, 0.14); font-size: 0.74rem;
-    }
-    html[data-theme="sunlight"] .splits-mini { background: #ffffff; }
+    .ath-timer-box { background: rgba(0,0,0,0.2); border: 1px solid var(--border); border-radius: 10px; padding: 9px; }
+    html[data-theme="sunlight"] .ath-timer-box { background: rgba(15,23,42,0.05); }
+    .splits-mini { margin-top: 6px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); font-size: 0.74rem; }
     .splits-mini table { width: 100%; border-collapse: collapse; }
     .splits-mini th, .splits-mini td { padding: 4px 6px; text-align: right; }
     .splits-mini th:first-child, .splits-mini td:first-child { text-align: left; }
-    .splits-mini thead { background: rgba(128, 128, 128, 0.18); font-weight: 900; }
-    .splits-mini tr + tr { border-top: 1px solid rgba(128, 128, 128, 0.2); }
-
-    /* Historie & Profile */
-    .history-item {
-      border: 2px solid var(--border); border-radius: var(--radius-sm);
-      background: var(--surface-3); overflow: hidden;
-    }
-    .history-head {
-      padding: 14px; display: flex; flex-wrap: wrap; align-items: center;
-      justify-content: space-between; gap: 10px; cursor: pointer;
-    }
-    .history-body { padding: 14px; border-top: 1px solid var(--border); background: var(--surface); }
-    .sparkline-box {
-      margin-top: 10px; padding: 10px; border-radius: 12px;
-      background: var(--surface-3); border: 1px solid var(--border);
-    }
+    .splits-mini thead { background: rgba(128,128,128,0.18); font-weight: 900; }
+    .history-item { border: 2px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-3); overflow: hidden; }
+    .history-head { padding: 13px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; }
+    .history-body { padding: 13px; border-top: 1px solid var(--border); background: var(--surface); }
+    .sparkline-box { margin-top: 10px; padding: 10px; border-radius: 10px; background: var(--surface-3); border: 1px solid var(--border); }
     .profile-card {
-      border: 2px solid var(--border); border-radius: var(--radius-sm);
-      background: var(--surface-3); padding: 12px;
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      border: 2px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-3);
+      padding: 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
     }
-    .table-wrap { overflow-x: auto; border-radius: 10px; border: 1px solid var(--border); }
-    .log-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; white-space: nowrap; }
-    .log-table th, .log-table td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--border); }
-    .log-table th:first-child, .log-table td:first-child { text-align: left; }
-    .log-table thead { background: var(--surface-2); font-weight: 900; font-size: 0.72rem; text-transform: uppercase; }
-
-    /* Modals & GATT */
     .modal-backdrop {
-      position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.78);
+      position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.78);
       display: flex; align-items: center; justify-content: center; padding: 12px;
     }
     .modal-box {
       width: 100%; max-width: 440px; background: var(--surface);
-      border: 2px solid var(--border-strong); border-radius: var(--radius);
-      padding: 16px; box-shadow: var(--shadow);
+      border: 2px solid var(--border-strong); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow);
     }
-    .gatt-modal-box {
-      max-width: 680px; max-height: 92vh; overflow-y: auto;
-      display: flex; flex-direction: column; gap: 10px;
-    }
-    .icon-btn {
-      min-width: 40px; min-height: 40px; border-radius: 10px; border: 1px solid var(--border);
-      background: var(--surface-2); color: var(--text); cursor: pointer; font-weight: 900;
-    }
-    .gatt-status-box {
-      padding: 10px 12px; border-radius: 10px; background: var(--surface-3);
-      border: 1px solid var(--border); font-size: 0.84rem; font-weight: 800;
-    }
-    .gatt-status-box.ok { border-color: var(--success); background: rgba(16, 185, 129, 0.12); }
-    .gatt-status-box.error { border-color: var(--danger); color: var(--danger); background: rgba(239, 68, 68, 0.12); }
-    .gatt-results-scroll { display: flex; flex-direction: column; gap: 8px; max-height: 28vh; overflow-y: auto; }
-    .gatt-service-card {
-      border: 2px solid var(--border); border-radius: 12px; background: var(--surface-3); padding: 10px 12px;
-    }
-    .gatt-service-card.custom { border-color: var(--warning); background: rgba(245, 158, 11, 0.1); }
-    .gatt-char-row { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 0.78rem; }
-    .gatt-uuid { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.73rem; word-break: break-all; color: var(--text-muted); }
-
-    .cl831-box {
-      border: 2px solid var(--warning); border-radius: 12px;
-      background: rgba(245, 158, 11, 0.08); padding: 12px;
-      display: flex; flex-direction: column; gap: 10px;
-    }
-    .cl831-filter-bar {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-      font-size: 0.78rem; font-weight: 800; padding: 6px 10px;
-      border-radius: 10px; background: var(--surface-3); border: 1px solid var(--border);
-    }
-    .cl831-filter-bar label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-    .cl831-progress-wrap {
-      display: flex; flex-direction: column; gap: 6px; padding: 10px;
-      border-radius: 10px; background: rgba(37, 99, 235, 0.14); border: 1px solid var(--primary);
-    }
-    .cl831-progress-track { width: 100%; height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
-    .cl831-progress-fill { height: 100%; width: 0%; background: var(--success); transition: width 0.2s ease; }
-    .cl831-sessions { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+    .gatt-modal-box { max-width: 680px; max-height: 92vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    .icon-btn { min-width: 38px; min-height: 38px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); cursor: pointer; font-weight: 900; }
+    .status-box { padding: 9px 12px; border-radius: 10px; background: var(--surface-3); border: 1px solid var(--border); font-size: 0.82rem; font-weight: 800; }
+    .status-box.ok { border-color: var(--success); background: rgba(16,185,129,0.12); }
+    .status-box.error { border-color: var(--danger); color: var(--danger); background: rgba(239,68,68,0.12); }
+    .gatt-results { display: flex; flex-direction: column; gap: 8px; max-height: 26vh; overflow-y: auto; }
+    .gatt-service-card { border: 2px solid var(--border); border-radius: 10px; background: var(--surface-3); padding: 10px; }
+    .gatt-service-card.custom { border-color: var(--warning); background: rgba(245,158,11,0.1); }
+    .gatt-uuid { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.72rem; word-break: break-all; color: var(--text-muted); }
+    .cl831-box { border: 2px solid var(--warning); border-radius: 12px; background: rgba(245,158,11,0.08); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+    .cl831-sessions { display: flex; flex-direction: column; gap: 6px; max-height: 210px; overflow-y: auto; }
     .cl831-session-row {
       display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-      padding: 8px 10px; border-radius: 10px; background: var(--surface-3); border: 1px solid var(--border); font-size: 0.8rem;
+      padding: 8px 10px; border-radius: 9px; background: var(--surface-3); border: 1px solid var(--border); font-size: 0.8rem;
     }
-    .cl831-session-row.imported { border-color: var(--success); background: rgba(16, 185, 129, 0.1); }
+    .cl831-session-row.imported { border-color: var(--success); background: rgba(16,185,129,0.1); }
     .cl831-log {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.74rem; line-height: 1.45; background: #020617; color: #e2e8f0;
-      border: 1px solid var(--border); border-radius: 10px; padding: 10px;
-      max-height: 200px; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.73rem; line-height: 1.45;
+      background: #020617; color: #e2e8f0; border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px; max-height: 190px; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
     }
     html[data-theme="sunlight"] .cl831-log { background: #f8fafc; color: #0f172a; }
-
-    .toast-container {
-      position: fixed; bottom: 14px; right: 14px; left: 14px; z-index: 120;
-      display: flex; flex-direction: column; gap: 8px; pointer-events: none;
-      max-width: 420px; margin-left: auto;
-    }
-    .toast {
-      padding: 12px 14px; border-radius: 12px; font-weight: 800; font-size: 0.85rem;
-      box-shadow: var(--shadow); background: var(--surface-2); color: var(--text);
-      border-left: 5px solid var(--primary); transition: opacity 0.25s ease;
-    }
+    .progress-track { width: 100%; height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+    .progress-fill { height: 100%; width: 0%; background: var(--success); transition: width 0.2s ease; }
+    .toast-container { position: fixed; bottom: 14px; right: 14px; left: 14px; z-index: 120; display: flex; flex-direction: column; gap: 8px; pointer-events: none; max-width: 420px; margin-left: auto; }
+    .toast { padding: 11px 14px; border-radius: 12px; font-weight: 800; font-size: 0.84rem; box-shadow: var(--shadow); background: var(--surface-2); color: var(--text); border-left: 5px solid var(--primary); transition: opacity 0.25s ease; }
     .toast.success { border-left-color: var(--success); }
     .toast.warning { border-left-color: var(--warning); }
     .toast.danger { border-left-color: var(--danger); }
-
-    .empty-state {
-      text-align: center; padding: 28px 16px; border: 2px dashed var(--border-strong);
-      border-radius: var(--radius); background: var(--surface);
-    }
+    .empty-state { text-align: center; padding: 26px 14px; border: 2px dashed var(--border-strong); border-radius: var(--radius); background: var(--surface); }
   </style>
 </head>
 <body>
   <div class="app-container">
-
-    <!-- TOP TAB-NAVIGATION -->
-    <nav class="tab-nav" aria-label="Hauptnavigation">
+    <!-- 1. NAVIGATION -->
+    <nav class="tab-nav">
       <button type="button" id="tabBtnLive" class="tab-btn active" onclick="switchTab('live')">⏱ Live &amp; Stoppuhr</button>
-      <button type="button" id="tabBtnHistory" class="tab-btn" onclick="switchTab('history')">
-        📋 Historie <span id="historyBadge" class="badge-count tabular">0</span>
-      </button>
-      <button type="button" id="tabBtnProfiles" class="tab-btn" onclick="switchTab('profiles')">
-        👤 Profile &amp; Backup <span id="profilesBadge" class="badge-count tabular">0</span>
-      </button>
+      <button type="button" id="tabBtnHistory" class="tab-btn" onclick="switchTab('history')">📋 Historie <span id="historyBadge" class="badge-count tabular">0</span></button>
+      <button type="button" id="tabBtnProfiles" class="tab-btn" onclick="switchTab('profiles')">👤 Profile &amp; Backup <span id="profilesBadge" class="badge-count tabular">0</span></button>
     </nav>
 
     <!-- HEADER -->
@@ -418,19 +199,18 @@
         <div class="brand">
           <div class="brand-icon">♥</div>
           <div>
-            <h1>TrackPulse Coach</h1>
-            <div class="brand-meta">
+            <h1 style="font-size:1.22rem; font-weight:900;">TrackPulse Coach</h1>
+            <div style="display:flex; gap:6px; margin-top:4px; flex-wrap:wrap;">
               <span id="sensorCountPill" class="pill tabular">0 / 10 Athleten</span>
               <span id="themePill" class="pill">Dark Mode</span>
             </div>
           </div>
         </div>
-        <div class="header-toggles">
-          <button type="button" id="themeToggleBtn" class="btn btn-sm btn-outline" onclick="toggleTheme()">☀️ Sonnenlicht</button>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" id="themeToggleBtn" class="btn btn-sm btn-outline" onclick="toggleTheme()">☀ Sonnenlicht</button>
           <button type="button" class="btn btn-sm btn-outline" onclick="openGattModal()">🔍 GATT-Diagnose</button>
         </div>
       </div>
-
       <div class="header-actions">
         <button type="button" class="btn btn-primary" onclick="connectBleSensor()">+ BLE-Sensor verbinden</button>
         <button type="button" class="btn btn-success" onclick="reconnectLastSensors()">🔄 Letzte Sensoren wiederverbinden</button>
@@ -443,13 +223,13 @@
       <section class="card stopwatch-card">
         <div class="sw-header">
           <div>
-            <div class="sw-label">
+            <div style="font-size:0.76rem; font-weight:900; text-transform:uppercase; color:var(--primary); display:flex; align-items:center; gap:8px;">
               <span>400m-Bahn Stoppuhr</span>
               <span id="swStatePill" class="pill">BEREIT</span>
             </div>
             <div id="masterStopwatch" class="sw-display tabular">00:00.00</div>
           </div>
-          <div class="sw-controls-grid">
+          <div class="sw-controls">
             <button type="button" class="btn btn-success" onclick="handleMainStart()">▶ Start</button>
             <button type="button" class="btn btn-danger" onclick="handleMainStop()">⏹ Stopp</button>
             <button type="button" class="btn btn-primary" onclick="splitAllRunning()">⏱ Split Alle</button>
@@ -459,30 +239,29 @@
 
         <div id="staggerBanner" class="stagger-banner hidden">
           <div>
-            <div style="font-size:0.75rem; font-weight:900; text-transform:uppercase;">Nächster Auto-Versatz Start:</div>
-            <div id="staggerNextName" style="font-size:1.05rem; font-weight:900;">–</div>
+            <div style="font-size:0.72rem; font-weight:900; text-transform:uppercase;">Nächster Auto-Versatz Start:</div>
+            <div id="staggerNextName" style="font-size:1rem; font-weight:900;">–</div>
           </div>
           <div style="display:flex; align-items:center; gap:10px;">
-            <div id="staggerCountdownVal" class="stagger-countdown-num tabular">0.0 s</div>
+            <span id="staggerCountdownVal" class="tabular" style="font-size:1.5rem; font-weight:900; color:var(--warning);">0.0 s</span>
             <button type="button" class="btn btn-sm btn-danger" onclick="cancelStaggerQueue()">Abbrechen</button>
           </div>
         </div>
 
-        <div class="save-session-bar">
+        <div class="save-bar">
           <input id="sessionTitleInput" class="text-input" type="text" maxlength="60" placeholder="Einheit-Titel (z. B. 4×400m Tempolauf)" />
           <button type="button" class="btn btn-success" onclick="saveCurrentSessionToHistory()">💾 Einheit in Historie speichern</button>
         </div>
 
-        <div class="sw-section">
+        <div class="sw-config">
           <div>
             <div class="config-label" style="margin-bottom:6px;">Startmodus</div>
             <div class="mode-tabs">
-              <button type="button" id="modeMass" class="mode-tab active" onclick="setStartMode('mass')">Massenstart</button>
-              <button type="button" id="modeManual" class="mode-tab" onclick="setStartMode('manual')">Einzelstart</button>
-              <button type="button" id="modeStagger" class="mode-tab" onclick="setStartMode('stagger')">Auto-Versatz</button>
+              <button type="button" id="modeMass" class="chip active" onclick="setStartMode('mass')">Massenstart</button>
+              <button type="button" id="modeManual" class="chip" onclick="setStartMode('manual')">Einzelstart</button>
+              <button type="button" id="modeStagger" class="chip" onclick="setStartMode('stagger')">Auto-Versatz</button>
             </div>
           </div>
-
           <div id="staggerConfigRow" class="config-row hidden">
             <span class="config-label">Versatz (Sek.):</span>
             <div class="chip-group">
@@ -492,7 +271,6 @@
               <input id="customStaggerInput" class="num-input tabular" type="number" min="2" max="120" value="10" onchange="setStaggerSeconds(Number(this.value))" />
             </div>
           </div>
-
           <div class="config-row">
             <span class="config-label">Gesamtdistanz:</span>
             <div class="chip-group">
@@ -503,7 +281,6 @@
               <input id="customTotalDist" class="num-input tabular" type="number" min="50" max="10000" step="50" value="400" onchange="setTotalDist(Number(this.value))" />
             </div>
           </div>
-
           <div class="config-row">
             <span class="config-label">Split-Abschnitt:</span>
             <div class="chip-group">
@@ -517,8 +294,8 @@
 
       <main>
         <div id="emptyState" class="empty-state">
-          <h2 style="font-size:1.1rem; font-weight:900;">Noch keine Athleten aktiv</h2>
-          <p style="color:var(--text-muted); font-size:0.86rem; margin:8px auto 14px; max-width:460px;">
+          <h2 style="font-size:1.08rem; font-weight:900;">Noch keine Athleten aktiv</h2>
+          <p style="color:var(--text-muted); font-size:0.85rem; margin:8px auto 14px; max-width:440px;">
             Verbinde deine <strong>Sportstech sPulse (CL831)</strong> Sensoren per Bluetooth oder starte den <strong>Demo-Modus</strong>.
           </p>
           <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap;">
@@ -530,55 +307,46 @@
       </main>
     </div>
 
-    <!-- TAB 2: HISTORIE -->
+    <!-- TAB 2: HISTORIE & GOOGLE SHEETS CSV-EXPORT -->
     <section id="viewHistory" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
-      <!-- NEU: Google Sheets Export (pro Sensor) -->
       <div class="card" style="border-color:var(--success);">
-        <h2 style="font-size:1.14rem; font-weight:900;">📊 Google Sheets Export (pro Sensor)</h2>
-        <p style="font-size:0.82rem; color:var(--text-muted); margin-top:4px;">
-          Exportiert exakt die 11 Spalten deiner Tabelle <strong>TrackPulseCoach</strong> (<code>Datum</code> bis <code>Notizen</code>) mit reinen Zahlenwerten für <code>=AVERAGE</code>, <code>=MAX</code> und <code>=MIN</code>.
+        <h2 style="font-size:1.12rem; font-weight:900;">📊 Google Sheets CSV-Export (pro Sensor)</h2>
+        <p style="font-size:0.8rem; color:var(--text-muted); margin-top:4px;">
+          Exakt 11 Spalten für <strong>TrackPulseCoach</strong> (<code>Datum</code> bis <code>Notizen</code>) mit reinen Zahlenwerten.
         </p>
-
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px; margin-top:12px;">
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px; margin-top:10px;">
           <div>
-            <label for="csvSensorSelect" style="display:block; font-size:0.74rem; font-weight:900; color:var(--text-muted); margin-bottom:4px;">SENSOR / TABELLENBLATT</label>
+            <label for="csvSensorSelect" style="display:block; font-size:0.72rem; font-weight:900; color:var(--text-muted); margin-bottom:4px;">SENSOR / TABELLENBLATT</label>
             <select id="csvSensorSelect" class="form-control" onchange="updateCsvPreview()"></select>
           </div>
           <div>
-            <label for="csvDelimiterSelect" style="display:block; font-size:0.74rem; font-weight:900; color:var(--text-muted); margin-bottom:4px;">CSV-TRENNZEICHEN (DOWNLOAD)</label>
+            <label for="csvDelimiterSelect" style="display:block; font-size:0.72rem; font-weight:900; color:var(--text-muted); margin-bottom:4px;">CSV-TRENNZEICHEN</label>
             <select id="csvDelimiterSelect" class="form-control" onchange="updateCsvPreview()">
-              <option value="," selected>Komma "," (Google Sheets Standard)</option>
+              <option value="," selected>Komma "," (Google Sheets)</option>
               <option value=";">Semikolon ";" (Excel DE)</option>
             </select>
           </div>
         </div>
-
-        <label for="csvNoHeader" style="display:inline-flex; align-items:center; gap:8px; margin-top:10px; font-size:0.82rem; font-weight:800; cursor:pointer;">
-          <input id="csvNoHeader" type="checkbox" checked onchange="updateCsvPreview()" />
-          <span>Ohne Kopfzeile exportieren (direkt ab Zeile 12 in Google Sheets einfügen)</span>
+        <label for="csvIncludeHeader" style="display:inline-flex; align-items:center; gap:8px; margin-top:10px; font-size:0.82rem; font-weight:800; cursor:pointer;">
+          <input id="csvIncludeHeader" type="checkbox" onchange="updateCsvPreview()" />
+          <span>Kopfzeile mit kopieren (standardmäßig aus → direkt ab Zelle A12 einfügen)</span>
         </label>
-
-        <div id="csvPreviewInfo" class="gatt-status-box" style="margin-top:10px; font-size:0.78rem;">
-          Bereit für Export…
-        </div>
-
+        <div id="csvPreviewInfo" class="status-box" style="margin-top:10px;">Bereit…</div>
         <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:10px;">
           <button type="button" class="btn btn-success" style="flex:1 1 220px;" onclick="copySensorTsvForSheets()">📋 Für Google Sheets kopieren (Tab-getrennt)</button>
-          <button type="button" class="btn btn-primary" style="flex:1 1 200px;" onclick="downloadSensorCsv()">📥 Sensor-CSV herunterladen</button>
-          <button type="button" class="btn btn-outline" style="flex:1 1 220px;" onclick="downloadAllSensorsCsv()">📦 Alle Sensoren einzeln als CSV laden</button>
+          <button type="button" class="btn btn-primary" style="flex:1 1 190px;" onclick="downloadSensorCsv()">⬇ Sensor-CSV herunterladen</button>
+          <button type="button" class="btn btn-outline" style="flex:1 1 210px;" onclick="downloadAllSensorsCsv()">📦 Alle Sensoren einzeln als CSV laden</button>
         </div>
       </div>
 
       <div class="card">
         <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
           <div>
-            <h2 style="font-size:1.16rem; font-weight:900;">Trainingshistorie</h2>
-            <p style="font-size:0.84rem; color:var(--text-muted); margin-top:4px;">
-              Gespeicherte Stoppuhr-Einheiten und direkt importierte CL831-Speichereinheiten inklusive SVG-Herzfrequenzkurve.
-            </p>
+            <h2 style="font-size:1.12rem; font-weight:900;">Trainingshistorie</h2>
+            <p style="font-size:0.82rem; color:var(--text-muted); margin-top:3px;">Stoppuhr- &amp; CL831-Einheiten mit SVG-Herzfrequenz-Sparkline und Notizfeld.</p>
           </div>
           <div style="min-width:210px;">
-            <label for="historyFilterSelect" style="display:block; font-size:0.72rem; font-weight:900; color:var(--text-muted); margin-bottom:4px;">NACH SENSOR FILTERN</label>
+            <label for="historyFilterSelect" style="display:block; font-size:0.72rem; font-weight:900; color:var(--text-muted); margin-bottom:4px;">SENSOR-FILTER</label>
             <select id="historyFilterSelect" class="form-control" onchange="setHistorySensorFilter(this.value)"></select>
           </div>
         </div>
@@ -589,39 +357,27 @@
     <!-- TAB 3: PROFILE & BACKUP -->
     <section id="viewProfiles" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
       <div class="card">
-        <h2 style="font-size:1.16rem; font-weight:900; margin-bottom:10px;">Athleten-Profile</h2>
+        <h2 style="font-size:1.12rem; font-weight:900; margin-bottom:10px;">Athleten-Zuordnung (Sensor → Athlet &amp; Max-HF)</h2>
         <form onsubmit="addProfileForm(event)" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
-          <input id="newProfName" class="text-input" type="text" required maxlength="28" placeholder="Name (z. B. Lukas)" />
+          <input id="newProfSensor" class="text-input" type="text" maxlength="32" placeholder="Sensor-Nummer (z. B. sPulse06261847)" />
+          <input id="newProfName" class="text-input" type="text" required maxlength="28" placeholder="Athletenname (z. B. Lukas)" />
           <input id="newProfMaxHr" class="num-input tabular" type="number" min="120" max="230" value="190" title="Max-HF" />
-          <input id="newProfRestHr" class="num-input tabular" type="number" min="35" max="110" value="60" title="Ruhe-HF" />
-          <button type="submit" class="btn btn-primary">+ Profil anlegen</button>
+          <button type="submit" class="btn btn-primary">+ Speichern</button>
         </form>
         <div id="profilesList" style="display:flex; flex-direction:column; gap:8px;"></div>
       </div>
 
       <div class="card">
-        <h2 style="font-size:1.14rem; font-weight:900; margin-bottom:6px;">JSON-Backup &amp; Zurücksetzen</h2>
-        <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:12px;">
-          Exportiere oder importiere alle Profile, Einheiten und Einstellungen als <code>trackpulse-backup.json</code>.
-        </p>
+        <h2 style="font-size:1.12rem; font-weight:900; margin-bottom:6px;">JSON-Backup &amp; Zurücksetzen</h2>
+        <p style="font-size:0.82rem; color:var(--text-muted); margin-bottom:12px;">Exportiere oder importiere alle Profile, Einheiten und Einstellungen als JSON-Datei.</p>
         <div style="display:flex; flex-wrap:wrap; gap:8px;">
-          <button type="button" class="btn btn-primary" onclick="exportBackupJson()">⬇ Backup exportieren</button>
-          <button type="button" class="btn btn-outline" onclick="document.getElementById('backupFileInput').click()">⬆ Backup importieren</button>
-          <button type="button" class="btn btn-warning" onclick="requestClearHistoryOnly()">🧹 Historie leeren</button>
-          <button type="button" class="btn btn-danger" onclick="requestResetAllData()">🗑 Alle Daten zurücksetzen</button>
+          <button type="button" class="btn btn-primary" onclick="exportBackupJson()">⬇ JSON-Backup exportieren</button>
+          <button type="button" class="btn btn-outline" onclick="document.getElementById('backupFileInput').click()">⬆ JSON-Backup importieren</button>
+          <button type="button" class="btn btn-danger" onclick="requestResetAllData()">🗑 Alle Daten löschen</button>
           <input id="backupFileInput" type="file" accept=".json,application/json" class="hidden" onchange="handleBackupImport(event)" />
         </div>
       </div>
-
-      <div class="card">
-        <h2 style="font-size:1.14rem; font-weight:900; margin-bottom:6px;">🔍 BLE GATT-Diagnose &amp; CL831-Speicher</h2>
-        <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:12px;">
-          Liest Standard- und Chileaf-Dienste (<code>aae28f00-...</code>) aus und importiert gespeicherte Einheiten vom Sportstech sPulse.
-        </p>
-        <button type="button" class="btn btn-primary" onclick="openGattModal()">🔍 GATT-Diagnose öffnen</button>
-      </div>
     </section>
-
   </div>
 
   <!-- MODAL: BLE GATT-DIAGNOSE & CL831 SPEICHER-TEST -->
@@ -629,12 +385,10 @@
     <div class="modal-box gatt-modal-box">
       <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:10px;">
         <div>
-          <h3 style="font-size:1.15rem; font-weight:900;">🔍 BLE GATT-Diagnose</h3>
-          <p style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;">
-            Prüft Standard- und herstellereigene Chileaf/sPulse-Dienste.
-          </p>
+          <h3 style="font-size:1.12rem; font-weight:900;">🔍 BLE GATT-Diagnose</h3>
+          <p style="font-size:0.78rem; color:var(--text-muted);">Prüft Standard- und Chileaf/sPulse-Dienste (Verbindung bleibt bis „Trennen“ offen).</p>
         </div>
-        <button type="button" class="icon-btn" onclick="closeGattModal()" title="Schließen">✕</button>
+        <button type="button" class="icon-btn" onclick="closeGattModal()">✕</button>
       </div>
 
       <input id="gattCustomUuid" class="form-control" type="text" placeholder="Optional: Zusätzliche Service-UUID (z. B. aae28f00-71b5-42a1-8c3c-f9cf6ac969d0)" />
@@ -646,61 +400,48 @@
         <button type="button" id="gattCopyBtn" class="btn btn-success" disabled onclick="copyGattReport()">📋 Diagnose-Bericht kopieren</button>
       </div>
 
-      <div id="gattStatusBox" class="gatt-status-box">
-        Bereit. Starte einen Sensor-Scan oder teste die Demo-Diagnose.
-      </div>
+      <div id="gattStatusBox" class="status-box">Bereit. Starte einen Sensor-Scan oder die Demo-Diagnose.</div>
+      <div id="gattResults" class="gatt-results"></div>
 
-      <div id="gattResults" class="gatt-results-scroll"></div>
-
-      <!-- Experimenteller CL831 Speicher-Test -->
       <div class="cl831-box">
         <div>
-          <h4 style="font-size:0.96rem; font-weight:900;">🧪 Experimenteller CL831 Speicher-Test (Chileaf <code>aae28f00</code>)</h4>
-          <p style="font-size:0.78rem; color:var(--text-muted); margin-top:3px;">
-            Liest gespeicherte Einheiten über Service <code>aae28f00</code> (RX: <code>aae28f02</code>, TX: <code>aae28f01</code>) aus und importiert sie in die Historie.
-          </p>
+          <h4 style="font-size:0.94rem; font-weight:900;">🧪 Experimenteller CL831 Speicher-Test (Chileaf <code>aae28f00</code>)</h4>
+          <p style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;">RX: <code>aae28f02</code> · TX: <code>aae28f01</code> (optional <code>aae21541</code>/<code>aae21542</code>)</p>
         </div>
-
         <div style="display:flex; flex-wrap:wrap; gap:8px;">
-          <button type="button" id="cl831TestBtn" class="btn btn-sm btn-warning" style="flex:1 1 210px;" onclick="runCl831MemoryTest()">📂 CL831 Speicher abfragen (Read-Only)</button>
+          <button type="button" id="cl831TestBtn" class="btn btn-sm btn-warning" style="flex:1 1 200px;" onclick="runCl831MemoryTest()">CL831 Speicher abfragen (Read-Only)</button>
           <button type="button" id="cl831TimeBtn" class="btn btn-sm btn-primary" onclick="setCl831UtcTime()">🕒 Uhrzeit auf CL831 setzen (UTC)</button>
           <button type="button" class="btn btn-sm btn-outline" onclick="clearCl831Log()">🧹 Log leeren</button>
         </div>
-
-        <div class="cl831-filter-bar">
-          <label for="cl831Filter0x15">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:0.78rem; font-weight:800; padding:6px 10px; border-radius:9px; background:var(--surface-3); border:1px solid var(--border);">
+          <label for="cl831Filter0x15" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
             <input id="cl831Filter0x15" type="checkbox" checked onchange="toggleCl831Filter0x15(this.checked)" />
             <span>0x15-Heartbeat filtern</span>
           </label>
           <span id="cl831FilteredBadge" class="pill tabular">0x15 gefiltert: 0</span>
         </div>
-
-        <div id="cl831BatchControls" class="hidden" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
-          <button type="button" id="cl831BatchImportBtn" class="btn btn-sm btn-success" style="flex:1 1 220px;" onclick="runCl831BatchImport()">📥 Alle neuen Einheiten importieren</button>
+        <div id="cl831BatchControls" class="hidden" style="display:flex; flex-wrap:wrap; gap:8px;">
+          <button type="button" id="cl831BatchImportBtn" class="btn btn-sm btn-success" style="flex:1 1 210px;" onclick="runCl831BatchImport()">📥 Alle neuen Einheiten importieren</button>
           <button type="button" id="cl831BatchCancelBtn" class="btn btn-sm btn-danger hidden" onclick="cancelCl831BatchImport()">⏹ Abbrechen</button>
         </div>
-
-        <div id="cl831BatchProgress" class="cl831-progress-wrap hidden">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:0.8rem; font-weight:800;">
+        <div id="cl831BatchProgress" class="hidden" style="padding:9px; border-radius:9px; background:rgba(37,99,235,0.14); border:1px solid var(--primary);">
+          <div style="display:flex; justify-content:space-between; font-size:0.78rem; font-weight:800; margin-bottom:5px;">
             <span id="cl831BatchStatusText">Importiere…</span>
             <span id="cl831BatchPctText" class="tabular">0%</span>
           </div>
-          <div class="cl831-progress-track">
-            <div id="cl831BatchProgressFill" class="cl831-progress-fill"></div>
-          </div>
+          <div class="progress-track"><div id="cl831BatchProgressFill" class="progress-fill"></div></div>
         </div>
-
         <div id="cl831FoundSessions" class="cl831-sessions hidden"></div>
-        <div id="cl831Log" class="cl831-log">Noch keine CL831-Protokolldaten. Starte „📂 CL831 Speicher abfragen (Read-Only)“.</div>
+        <div id="cl831Log" class="cl831-log">Noch keine CL831-Protokolldaten.</div>
       </div>
     </div>
   </div>
 
-  <!-- MODAL: BESTÄTIGUNG (ersetzt confirm/alert) -->
+  <!-- MODAL: BESTÄTIGUNG -->
   <div id="confirmModal" class="modal-backdrop hidden">
     <div class="modal-box">
-      <h3 id="cmTitle" style="font-size:1.12rem; font-weight:900; margin-bottom:8px;">Bestätigung</h3>
-      <p id="cmMessage" style="font-size:0.9rem; color:var(--text-muted); margin-bottom:16px;"></p>
+      <h3 id="cmTitle" style="font-size:1.1rem; font-weight:900; margin-bottom:8px;">Bestätigung</h3>
+      <p id="cmMessage" style="font-size:0.88rem; color:var(--text-muted); margin-bottom:14px;"></p>
       <div id="cmButtons" style="display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px;"></div>
     </div>
   </div>
@@ -708,9 +449,9 @@
   <div id="toastContainer" class="toast-container"></div>
 
   <script>
-    /* ==========================================================================
-       1. HILFSFUNKTIONEN (Ganz oben definiert -> keine ReferenceErrors)
-       ========================================================================== */
+    /* ========================================================================
+       1. HILFSFUNKTIONEN (Global definiert)
+       ======================================================================== */
     function shortDeviceId(id) {
       if (!id) return '—';
       const s = String(id);
@@ -719,94 +460,81 @@
 
     function escapeHtml(str) {
       return String(str == null ? '' : str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
-    function bytesToHex(dataViewOrArray) {
-      if (!dataViewOrArray) return '';
-      let bytes;
-      if (dataViewOrArray instanceof DataView) {
-        bytes = new Uint8Array(dataViewOrArray.buffer, dataViewOrArray.byteOffset, dataViewOrArray.byteLength);
-      } else if (ArrayBuffer.isView(dataViewOrArray)) {
-        bytes = new Uint8Array(dataViewOrArray.buffer, dataViewOrArray.byteOffset, dataViewOrArray.byteLength);
-      } else if (Array.isArray(dataViewOrArray)) {
-        bytes = dataViewOrArray;
-      } else {
-        return '';
-      }
-      const out = [];
-      for (let i = 0; i < bytes.length; i++) {
-        out.push(Number(bytes[i]).toString(16).padStart(2, '0').toUpperCase());
-      }
-      return out.join(' ');
+    function bytesToHex(dv) {
+      if (!dv) return '';
+      const bytes = dv instanceof DataView
+        ? new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength)
+        : (ArrayBuffer.isView(dv) ? new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength) : Array.from(dv));
+      return Array.from(bytes, (b) => Number(b).toString(16).padStart(2, '0').toUpperCase()).join(' ');
     }
 
-    function bytesToText(dataViewOrArray) {
-      if (!dataViewOrArray) return '';
+    function bytesToText(dv) {
+      if (!dv) return '';
       try {
-        let bytes;
-        if (dataViewOrArray instanceof DataView) {
-          bytes = new Uint8Array(dataViewOrArray.buffer, dataViewOrArray.byteOffset, dataViewOrArray.byteLength);
-        } else if (ArrayBuffer.isView(dataViewOrArray)) {
-          bytes = new Uint8Array(dataViewOrArray.buffer, dataViewOrArray.byteOffset, dataViewOrArray.byteLength);
-        } else if (Array.isArray(dataViewOrArray)) {
-          bytes = new Uint8Array(dataViewOrArray);
-        } else {
-          return '';
-        }
-        const decoded = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-        return decoded.replace(/[^\x20-\x7EÄÖÜäöüß]/g, '').trim();
-      } catch (_) {
-        return '';
-      }
+        const bytes = dv instanceof DataView
+          ? new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength)
+          : new Uint8Array(dv.buffer || dv);
+        return new TextDecoder('utf-8', { fatal: false }).decode(bytes).replace(/[^\x20-\x7EÄÖÜäöüß]/g, '').trim();
+      } catch (_) { return ''; }
     }
 
     function formatTime(ms) {
       const safe = Math.max(0, Math.floor(Number(ms) || 0));
-      const mins = Math.floor(safe / 60000);
-      const secs = Math.floor((safe % 60000) / 1000);
+      const m = Math.floor(safe / 60000);
+      const s = Math.floor((safe % 60000) / 1000);
       const cs = Math.floor((safe % 1000) / 10);
-      return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
     }
 
     function formatDurationSec(ms) {
-      const totalSec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
-      const hrs = Math.floor(totalSec / 3600);
-      const mins = Math.floor((totalSec % 3600) / 60);
-      const secs = totalSec % 60;
-      if (hrs > 0) {
-        return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-      }
-      return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      const sec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      return h > 0
+        ? `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+        : `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
     }
 
     function formatDateDe(iso) {
       const d = new Date(iso || Date.now());
       if (isNaN(d.getTime())) return '';
-      const dd = String(d.getDate()).padStart(2, '0');
-      const mm = String(d.getMonth() + 1).padStart(2, '0');
-      const yyyy = d.getFullYear();
-      return `${dd}.${mm}.${yyyy}`;
+      return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
     }
 
     function formatTimeHmDe(iso) {
       const d = new Date(iso || Date.now());
       if (isNaN(d.getTime())) return '';
-      const hh = String(d.getHours()).padStart(2, '0');
-      const mm = String(d.getMinutes()).padStart(2, '0');
-      return `${hh}:${mm}`;
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     }
 
-    function csvEscape(val, delim = ',') {
+    function csvEscape(val, delim) {
       const s = val == null ? '' : String(val);
-      if (s.includes('"') || s.includes('\n') || s.includes('\r') || s.includes(delim)) {
-        return '"' + s.replace(/"/g, '""') + '"';
-      }
-      return s;
+      return (s.includes('"') || s.includes('\n') || s.includes('\r') || s.includes(delim))
+        ? '"' + s.replace(/"/g, '""') + '"'
+        : s;
+    }
+
+    function chileafBuildFrame(cmd, payloadBytes = []) {
+      const body = [0xFF, (payloadBytes.length + 4) & 0xFF, cmd & 0xFF, ...payloadBytes.map((b) => b & 0xFF)];
+      let sum = 0;
+      for (let i = 0; i < body.length; i++) sum += body[i];
+      const checksum = (((-sum) & 0xFF) ^ 0x3A) & 0xFF;
+      return new Uint8Array([...body, checksum]);
+    }
+
+    function showToast(msg, type = 'info') {
+      const c = document.getElementById('toastContainer');
+      if (!c) return;
+      const el = document.createElement('div');
+      el.className = `toast ${type}`;
+      el.textContent = String(msg);
+      c.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 260); }, 3200);
     }
 
     function copyTextToClipboard(text, successMsg) {
@@ -821,56 +549,20 @@
         ta.setSelectionRange(0, ta.value.length);
         const ok = document.execCommand('copy');
         document.body.removeChild(ta);
-        if (ok) {
-          showToast(successMsg || 'In Zwischenablage kopiert!', 'success');
-          return;
-        }
+        if (ok) { showToast(successMsg || 'Kopiert!', 'success'); return; }
       } catch (_) {}
-
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text)
-          .then(() => showToast(successMsg || 'In Zwischenablage kopiert!', 'success'))
+          .then(() => showToast(successMsg || 'Kopiert!', 'success'))
           .catch(() => showToast('Kopieren fehlgeschlagen.', 'danger'));
       } else {
         showToast('Kopieren fehlgeschlagen.', 'danger');
       }
     }
 
-    function formatPace(ms, meters) {
-      if (!ms || !meters || meters <= 0) return '–';
-      const secPerKm = (ms / 1000) / (meters / 1000);
-      if (!isFinite(secPerKm) || secPerKm <= 0) return '–';
-      const mins = Math.floor(secPerKm / 60);
-      const secs = Math.round(secPerKm % 60);
-      if (secs === 60) return `${mins + 1}:00 /km`;
-      return `${mins}:${String(secs).padStart(2, '0')} /km`;
-    }
-
-    function showToast(msg, type = 'info') {
-      const container = document.getElementById('toastContainer');
-      if (!container) return;
-      const el = document.createElement('div');
-      el.className = `toast ${type}`;
-      el.textContent = String(msg);
-      container.appendChild(el);
-      setTimeout(() => {
-        el.style.opacity = '0';
-        setTimeout(() => el.remove(), 260);
-      }, 3400);
-    }
-
-    function chileafBuildFrame(cmd, payloadBytes = []) {
-      const length = payloadBytes.length + 4;
-      const body = [0xFF, length & 0xFF, cmd & 0xFF, ...payloadBytes.map((b) => b & 0xFF)];
-      let sum = 0;
-      for (let i = 0; i < body.length; i++) sum += body[i];
-      const checksum = (((-sum) & 0xFF) ^ 0x3A) & 0xFF;
-      return new Uint8Array([...body, checksum]);
-    }
-
-    /* ==========================================================================
+    /* ========================================================================
        2. KONSTANTEN & STATE
-       ========================================================================== */
+       ======================================================================== */
     const MAX_ATHLETES = 10;
     const KNOWN_SENSORS = ['sPulse06261847', 'sPulse06260291', 'sPulse06261825'];
     const LS_PROFILES = 'trackpulse_profiles_v1';
@@ -896,13 +588,7 @@
       history: [],
       historyFilterSensor: '__ALL__',
       expandedHistoryIds: new Set(),
-      settings: {
-        theme: 'dark',
-        startMode: 'mass',
-        staggerSeconds: 10,
-        totalDist: 400,
-        splitDist: 200,
-      },
+      settings: { theme: 'dark', startMode: 'mass', staggerSeconds: 10, totalDist: 400, splitDist: 200 },
       master: { running: false, startPerf: 0, accumulatedMs: 0 },
       staggerQueue: [],
       demoActive: false,
@@ -911,7 +597,6 @@
       lastGattReport: '',
       gattDiagDevice: null,
       gattDiagServer: null,
-      cl831RxChar: null,
       cl831SubscribedDeviceId: null,
       cl831Logs: [],
       cl831RxCount: 0,
@@ -923,39 +608,18 @@
       cl831BatchCancel: false,
     };
 
-    /* ==========================================================================
-       3. LOCALSTORAGE PERSISTENZ
-       ========================================================================== */
+    /* ========================================================================
+       3. STORAGE, NAVIGATION & THEME
+       ======================================================================== */
     function loadStorage() {
-      try {
-        const p = localStorage.getItem(LS_PROFILES);
-        if (p) state.profiles = JSON.parse(p);
-      } catch (_) { state.profiles = []; }
-
-      try {
-        const h = localStorage.getItem(LS_HISTORY);
-        if (h) state.history = JSON.parse(h);
-      } catch (_) { state.history = []; }
-
-      try {
-        const s = localStorage.getItem(LS_SETTINGS);
-        if (s) state.settings = { ...state.settings, ...JSON.parse(s) };
-      } catch (_) {}
+      try { state.profiles = JSON.parse(localStorage.getItem(LS_PROFILES) || '[]'); } catch (_) { state.profiles = []; }
+      try { state.history = JSON.parse(localStorage.getItem(LS_HISTORY) || '[]'); } catch (_) { state.history = []; }
+      try { state.settings = { ...state.settings, ...JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}') }; } catch (_) {}
     }
 
-    function saveProfiles() {
-      try { localStorage.setItem(LS_PROFILES, JSON.stringify(state.profiles)); } catch (_) {}
-      updateBadges();
-    }
-
-    function saveHistory() {
-      try { localStorage.setItem(LS_HISTORY, JSON.stringify(state.history)); } catch (_) {}
-      updateBadges();
-    }
-
-    function saveSettings() {
-      try { localStorage.setItem(LS_SETTINGS, JSON.stringify(state.settings)); } catch (_) {}
-    }
+    function saveProfiles() { try { localStorage.setItem(LS_PROFILES, JSON.stringify(state.profiles)); } catch (_) {} updateBadges(); }
+    function saveHistory() { try { localStorage.setItem(LS_HISTORY, JSON.stringify(state.history)); } catch (_) {} updateBadges(); }
+    function saveSettings() { try { localStorage.setItem(LS_SETTINGS, JSON.stringify(state.settings)); } catch (_) {} }
 
     function updateBadges() {
       document.getElementById('historyBadge').textContent = state.history.length;
@@ -963,19 +627,14 @@
       document.getElementById('sensorCountPill').textContent = `${state.athletes.length} / ${MAX_ATHLETES} Athleten`;
     }
 
-    /* ==========================================================================
-       4. NAVIGATION & THEME
-       ========================================================================== */
     function switchTab(tab) {
       state.activeTab = tab;
       document.getElementById('viewLive').classList.toggle('hidden', tab !== 'live');
       document.getElementById('viewHistory').classList.toggle('hidden', tab !== 'history');
       document.getElementById('viewProfiles').classList.toggle('hidden', tab !== 'profiles');
-
       document.getElementById('tabBtnLive').classList.toggle('active', tab === 'live');
       document.getElementById('tabBtnHistory').classList.toggle('active', tab === 'history');
       document.getElementById('tabBtnProfiles').classList.toggle('active', tab === 'profiles');
-
       if (tab === 'history') renderHistoryView();
       if (tab === 'profiles') renderProfilesView();
     }
@@ -983,7 +642,7 @@
     function applyTheme() {
       const isSun = state.settings.theme === 'sunlight';
       document.documentElement.setAttribute('data-theme', isSun ? 'sunlight' : 'dark');
-      document.getElementById('themeToggleBtn').textContent = isSun ? '🌙 Dark Mode' : '☀️ Sonnenlicht';
+      document.getElementById('themeToggleBtn').textContent = isSun ? '🌙 Dark Mode' : '☀ Sonnenlicht';
       document.getElementById('themePill').textContent = isSun ? 'Sonnenlicht' : 'Dark Mode';
     }
 
@@ -993,9 +652,9 @@
       applyTheme();
     }
 
-    /* ==========================================================================
-       5. BLE HERZFREQUENZ-VERBINDUNG
-       ========================================================================== */
+    /* ========================================================================
+       4. WEB BLUETOOTH & ATHLETEN-KACHELN
+       ======================================================================== */
     function getZoneInfo(hr, maxHr) {
       const m = Number(maxHr) || 190;
       if (!hr) return { cls: 'z1', label: 'Z1', pct: 0 };
@@ -1007,23 +666,15 @@
       return { cls: 'z1', label: `Z1 (${pct}%)`, pct };
     }
 
-    function parseHeartRateValue(dataView) {
-      const flags = dataView.getUint8(0);
-      const is16Bit = (flags & 0x01) !== 0;
-      return is16Bit ? dataView.getUint16(1, true) : dataView.getUint8(1);
-    }
-
-    function findOrCreateProfileForDevice(device) {
-      let prof = state.profiles.find((p) => p.deviceId && p.deviceId === device.id);
+    function findOrCreateProfile(deviceName, deviceId) {
+      let prof = state.profiles.find((p) => (deviceId && p.deviceId === deviceId) || (deviceName && p.deviceName === deviceName));
       if (!prof) {
-        const idx = state.profiles.length + 1;
         prof = {
-          id: 'prof_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-          name: device.name ? `${device.name}` : `Athlet ${idx}`,
+          id: 'prof_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+          name: deviceName || `Athlet ${state.profiles.length + 1}`,
           maxHr: 190,
-          restHr: 60,
-          deviceId: device.id,
-          deviceName: device.name || 'BLE-Sensor',
+          deviceId: deviceId || '',
+          deviceName: deviceName || 'BLE-Sensor',
         };
         state.profiles.push(prof);
         saveProfiles();
@@ -1031,15 +682,14 @@
       return prof;
     }
 
-    function createAthleteEntry(profile, device = null, isDemo = false) {
+    function createAthlete(profile, device = null, isDemo = false) {
       return {
         id: 'ath_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
         profileId: profile.id,
         name: profile.name,
         maxHr: Number(profile.maxHr) || 190,
-        restHr: Number(profile.restHr) || 60,
         deviceId: profile.deviceId || '',
-        deviceName: profile.deviceName || (isDemo ? 'Sportstech sPulse (Demo)' : 'BLE-Sensor'),
+        deviceName: profile.deviceName || (device && device.name) || 'BLE-Sensor',
         device,
         isDemo,
         connected: true,
@@ -1056,150 +706,91 @@
 
     async function attachBleDevice(device) {
       const existing = state.athletes.find((a) => a.deviceId === device.id);
-      if (existing && existing.connected) {
-        showToast(`${existing.name} ist bereits verbunden.`, 'info');
-        return;
-      }
-      if (!existing && state.athletes.length >= MAX_ATHLETES) {
-        showToast(`Maximal ${MAX_ATHLETES} Athleten gleichzeitig möglich.`, 'warning');
-        return;
-      }
+      if (existing && existing.connected) { showToast(`${existing.name} ist bereits verbunden.`, 'info'); return; }
+      if (!existing && state.athletes.length >= MAX_ATHLETES) { showToast(`Maximal ${MAX_ATHLETES} Athleten.`, 'warning'); return; }
 
       const server = await device.gatt.connect();
-      const hrService = await server.getPrimaryService(HR_SERVICE_UUID);
-      const hrChar = await hrService.getCharacteristic(HR_CHAR_UUID);
-
-      const profile = findOrCreateProfileForDevice(device);
-      let athlete = existing;
-      if (!athlete) {
-        athlete = createAthleteEntry(profile, device, false);
-        state.athletes.push(athlete);
-      } else {
-        athlete.device = device;
-        athlete.connected = true;
-      }
+      const hrSvc = await server.getPrimaryService(HR_SERVICE_UUID);
+      const hrChar = await hrSvc.getCharacteristic(HR_CHAR_UUID);
+      const profile = findOrCreateProfile(device.name || 'sPulse', device.id);
+      let ath = existing || createAthlete(profile, device, false);
+      if (!existing) state.athletes.push(ath);
+      else { ath.device = device; ath.connected = true; }
 
       try {
-        const batService = await server.getPrimaryService(BATTERY_SERVICE_UUID);
-        const batChar = await batService.getCharacteristic(BATTERY_CHAR_UUID);
-        const batVal = await batChar.readValue();
-        athlete.battery = batVal.getUint8(0);
+        const batSvc = await server.getPrimaryService(BATTERY_SERVICE_UUID);
+        const batChar = await batSvc.getCharacteristic(BATTERY_CHAR_UUID);
+        ath.battery = (await batChar.readValue()).getUint8(0);
       } catch (_) {}
 
       await hrChar.startNotifications();
       hrChar.addEventListener('characteristicvaluechanged', (ev) => {
         try {
-          const bpm = parseHeartRateValue(ev.target.value);
-          athlete.hr = bpm;
-          athlete.connected = true;
-          if (athlete.running && bpm >= 30 && bpm <= 240) {
-            athlete.hrHistory.push(bpm);
-          }
-          updateAthleteCardLive(athlete);
+          const dv = ev.target.value;
+          const is16 = (dv.getUint8(0) & 0x01) !== 0;
+          const bpm = is16 ? dv.getUint16(1, true) : dv.getUint8(1);
+          ath.hr = bpm;
+          ath.connected = true;
+          if (bpm >= 30 && bpm <= 240) ath.hrHistory.push(bpm);
+          updateAthleteCardLive(ath);
         } catch (_) {}
       });
 
       device.addEventListener('gattserverdisconnected', () => {
-        athlete.connected = false;
-        updateAthleteCardLive(athlete);
-        showToast(`Verbindung zu ${athlete.name} getrennt.`, 'warning');
+        ath.connected = false;
+        updateAthleteCardLive(ath);
+        showToast(`Verbindung zu ${ath.name} getrennt.`, 'warning');
       });
 
       renderAthletesGrid();
       updateBadges();
-      showToast(`Verbunden: ${athlete.name} (${device.name || shortDeviceId(device.id)})`, 'success');
+      showToast(`Verbunden: ${ath.name} (${ath.deviceName})`, 'success');
     }
 
     async function connectBleSensor() {
       if (!('bluetooth' in navigator)) {
-        showToast('Web Bluetooth wird in diesem Browser nicht unterstützt. Bitte Google Chrome auf Android verwenden.', 'danger');
+        showToast('Web Bluetooth nicht verfügbar. Bitte Google Chrome auf Android verwenden.', 'danger');
         return;
       }
       try {
         const device = await navigator.bluetooth.requestDevice({
-          filters: [
-            { services: ['heart_rate'] },
-            { namePrefix: 'sPulse' },
-            { namePrefix: 'CL831' },
-            { namePrefix: 'CL839' },
-          ],
-          optionalServices: [
-            HR_SERVICE_UUID,
-            BATTERY_SERVICE_UUID,
-            DEVICE_INFO_UUID,
-            GENERIC_ACCESS_UUID,
-            CHILEAF_CUSTOM_UUID,
-          ],
+          filters: [{ services: ['heart_rate'] }, { namePrefix: 'sPulse' }, { namePrefix: 'CL831' }],
+          optionalServices: [HR_SERVICE_UUID, BATTERY_SERVICE_UUID, DEVICE_INFO_UUID, GENERIC_ACCESS_UUID, CHILEAF_CUSTOM_UUID],
         });
         await attachBleDevice(device);
       } catch (err) {
-        if (err && err.name !== 'NotFoundError') {
-          showToast(`BLE-Verbindung fehlgeschlagen: ${err.message || err}`, 'danger');
-        }
+        if (err && err.name !== 'NotFoundError') showToast(`BLE-Fehler: ${err.message || err}`, 'danger');
       }
     }
 
     async function reconnectLastSensors() {
-      if (!('bluetooth' in navigator)) {
-        showToast('Web Bluetooth nicht verfügbar.', 'danger');
-        return;
-      }
+      if (!('bluetooth' in navigator)) { showToast('Web Bluetooth nicht verfügbar.', 'danger'); return; }
       if (typeof navigator.bluetooth.getDevices === 'function') {
         try {
-          const devices = await navigator.bluetooth.getDevices();
+          const devs = await navigator.bluetooth.getDevices();
           const knownIds = new Set(state.profiles.map((p) => p.deviceId).filter(Boolean));
-          const matching = devices.filter((d) => knownIds.has(d.id));
-          if (matching.length > 0) {
-            let count = 0;
-            for (const dev of matching) {
-              try {
-                await attachBleDevice(dev);
-                count++;
-              } catch (_) {}
-            }
-            if (count > 0) {
-              showToast(`${count} Sensor(en) wiederverbunden.`, 'success');
-              return;
-            }
+          let count = 0;
+          for (const d of devs.filter((x) => knownIds.has(x.id))) {
+            try { await attachBleDevice(d); count++; } catch (_) {}
           }
+          if (count > 0) { showToast(`${count} Sensor(en) wiederverbunden.`, 'success'); return; }
         } catch (_) {}
       }
-      showToast('Bitte Sensor im Bluetooth-Dialog auswählen.', 'info');
       await connectBleSensor();
     }
 
-    function assignProfileToAthlete(athleteId, profileId) {
-      const ath = state.athletes.find((a) => a.id === athleteId);
-      const prof = state.profiles.find((p) => p.id === profileId);
-      if (!ath || !prof) return;
-      ath.profileId = prof.id;
-      ath.name = prof.name;
-      ath.maxHr = Number(prof.maxHr) || 190;
-      ath.restHr = Number(prof.restHr) || 60;
-      if (ath.deviceId) {
-        prof.deviceId = ath.deviceId;
-        prof.deviceName = ath.deviceName;
-        saveProfiles();
-      }
-      renderAthletesGrid();
-      showToast(`Profil "${prof.name}" zugewiesen.`, 'success');
-    }
-
-    function disconnectAthlete(athleteId) {
-      const ath = state.athletes.find((a) => a.id === athleteId);
+    function disconnectAthlete(id) {
+      const ath = state.athletes.find((a) => a.id === id);
       if (!ath) return;
       if (ath.device && ath.device.gatt && ath.device.gatt.connected) {
         try { ath.device.gatt.disconnect(); } catch (_) {}
       }
-      state.athletes = state.athletes.filter((a) => a.id !== athleteId);
+      state.athletes = state.athletes.filter((a) => a.id !== id);
       renderAthletesGrid();
       updateBadges();
-      showToast(`${ath.name} entfernt.`, 'info');
+      showToast(`${ath.name} getrennt.`, 'info');
     }
 
-    /* ==========================================================================
-       6. DEMO-MODUS
-       ========================================================================== */
     function toggleDemoMode() {
       if (state.demoActive) {
         clearInterval(state.demoInterval);
@@ -1212,44 +803,119 @@
         showToast('Demo-Modus beendet.', 'info');
         return;
       }
-
       state.demoActive = true;
       document.getElementById('demoBtn').textContent = '⏹ Demo beenden';
       const specs = [
-        { id: 'demo_1', name: 'Lukas (Demo)', maxHr: 196, restHr: 54, base: 134, sensor: 'sPulse06261847' },
-        { id: 'demo_2', name: 'Mia (Demo)', maxHr: 192, restHr: 58, base: 148, sensor: 'sPulse06260291' },
-        { id: 'demo_3', name: 'Jonas (Demo)', maxHr: 200, restHr: 52, base: 162, sensor: 'sPulse06261825' },
+        { id: 'demo_1', name: 'Lukas', maxHr: 196, base: 136, sensor: 'sPulse06261847' },
+        { id: 'demo_2', name: 'Mia', maxHr: 192, base: 148, sensor: 'sPulse06260291' },
+        { id: 'demo_3', name: 'Jonas', maxHr: 200, base: 162, sensor: 'sPulse06261825' },
       ];
       specs.forEach((s) => {
         if (state.athletes.length < MAX_ATHLETES) {
-          const ath = createAthleteEntry({ ...s, deviceId: s.id, deviceName: s.sensor }, null, true);
+          const ath = createAthlete({ id: s.id, name: s.name, maxHr: s.maxHr, deviceId: s.id, deviceName: s.sensor }, null, true);
           ath.hr = s.base;
-          ath.battery = 92;
+          ath.hrHistory = [s.base];
+          ath.battery = 95;
           ath._baseHr = s.base;
           state.athletes.push(ath);
         }
       });
-
       renderAthletesGrid();
       updateBadges();
-      showToast('Demo-Modus gestartet (3 Läufer).', 'success');
+      showToast('Demo-Modus gestartet (3 Sensoren).', 'success');
 
       state.demoInterval = setInterval(() => {
         state.demoTick++;
         state.athletes.forEach((a, idx) => {
           if (!a.isDemo) return;
-          const target = a.running ? a.maxHr - 10 : (a._baseHr || 135);
+          const target = a.running ? a.maxHr - 12 : (a._baseHr || 140);
           const drift = Math.sin((state.demoTick + idx * 2) * 0.5) * 4;
           a.hr = Math.round(a.hr + (target - a.hr) * 0.16 + drift * 0.4);
-          if (a.running) a.hrHistory.push(a.hr);
+          a.hrHistory.push(a.hr);
           updateAthleteCardLive(a);
         });
       }, 1000);
     }
 
-    /* ==========================================================================
-       7. 400M-STOPPUHR & SPEICHERN IN HISTORIE
-       ========================================================================== */
+    function startDemoMode() { if (!state.demoActive) toggleDemoMode(); }
+
+    function updateAthleteCardLive(ath) {
+      const tile = document.getElementById(`tile_${ath.id}`);
+      if (!tile) return;
+      const z = getZoneInfo(ath.hr, ath.maxHr);
+      tile.className = `athlete-tile ${z.cls}`;
+      const avg = ath.hrHistory.length ? Math.round(ath.hrHistory.reduce((s, v) => s + v, 0) / ath.hrHistory.length) : 0;
+      const max = ath.hrHistory.length ? Math.max(...ath.hrHistory) : 0;
+      const hrEl = tile.querySelector('.js-hr');
+      const zoneEl = tile.querySelector('.js-zone');
+      const barEl = tile.querySelector('.js-bar');
+      const statsEl = tile.querySelector('.js-stats');
+      if (hrEl) hrEl.textContent = ath.hr || '–';
+      if (zoneEl) zoneEl.textContent = z.label;
+      if (barEl) barEl.style.width = `${z.pct}%`;
+      if (statsEl) statsEl.textContent = `Ø ${avg || '–'} · Max ${max || '–'} bpm · Akku ${ath.battery != null ? ath.battery + '%' : '–'}`;
+    }
+
+    function renderAthletesGrid() {
+      const empty = document.getElementById('emptyState');
+      const grid = document.getElementById('athleteGrid');
+      if (state.athletes.length === 0) {
+        empty.classList.remove('hidden');
+        grid.classList.add('hidden');
+        grid.innerHTML = '';
+        return;
+      }
+      empty.classList.add('hidden');
+      grid.classList.remove('hidden');
+
+      grid.innerHTML = state.athletes.map((a) => {
+        const z = getZoneInfo(a.hr, a.maxHr);
+        const avg = a.hrHistory.length ? Math.round(a.hrHistory.reduce((s, v) => s + v, 0) / a.hrHistory.length) : 0;
+        const max = a.hrHistory.length ? Math.max(...a.hrHistory) : 0;
+        const splitsHtml = a.splits.length ? `
+          <div class="splits-mini">
+            <table><thead><tr><th>Dist</th><th>Lap</th><th>Gesamt</th><th>HF</th></tr></thead>
+            <tbody>${a.splits.slice(-4).map((sp) => `<tr><td>${sp.dist}m</td><td class="tabular">${formatTime(sp.lapMs)}</td><td class="tabular">${formatTime(sp.totalMs)}</td><td class="tabular">${sp.hr || '–'}</td></tr>`).join('')}</tbody></table>
+          </div>` : '';
+
+        return `
+          <div id="tile_${a.id}" class="athlete-tile ${z.cls}">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+              <div>
+                <div style="font-size:1.06rem; font-weight:900;">${escapeHtml(a.name)}</div>
+                <div style="font-size:0.74rem; color:var(--text-muted); font-weight:700;">📡 ${escapeHtml(a.deviceName)} · ${a.connected ? '🟢 Live' : '⚪ Getrennt'}</div>
+              </div>
+              <button type="button" class="btn btn-sm btn-outline" onclick="disconnectAthlete('${a.id}')">🔌 Trennen</button>
+            </div>
+            <div style="display:flex; align-items:flex-end; justify-content:space-between;">
+              <div><span class="hr-big tabular js-hr">${a.hr || '–'}</span><span style="font-size:0.76rem; color:var(--text-muted); margin-left:4px; font-weight:800;">BPM</span></div>
+              <span class="zone-badge js-zone">${z.label}</span>
+            </div>
+            <div class="hr-bar-track"><div class="hr-bar-fill js-bar" style="width:${z.pct}%"></div></div>
+            <div class="js-stats tabular" style="font-size:0.76rem; font-weight:800; color:var(--text-muted);">
+              Ø ${avg || '–'} · Max ${max || '–'} bpm · Akku ${a.battery != null ? a.battery + '%' : '–'}
+            </div>
+            <div class="ath-timer-box">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <span style="font-size:0.72rem; font-weight:900; color:var(--text-muted);">LAUFZEIT</span>
+                <span id="timer_${a.id}" class="tabular" style="font-size:1.35rem; font-weight:900;">${formatTime(a.elapsedMs)}</span>
+              </div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px;">
+                ${!a.running
+                  ? `<button type="button" class="btn btn-sm btn-success" onclick="startSingleAthlete('${a.id}')">▶ Start</button>`
+                  : `<button type="button" class="btn btn-sm btn-primary" onclick="recordSplit('${a.id}', false)">⏱ Split</button>`}
+                <button type="button" class="btn btn-sm btn-danger" ${a.running ? '' : 'disabled'} onclick="recordSplit('${a.id}', true)">🏁 Ziel</button>
+              </div>
+              ${splitsHtml}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    /* ========================================================================
+       5. 400M-STOPPUHR & ANIMATION LOOP
+       ======================================================================== */
     function setStartMode(mode) {
       state.settings.startMode = mode;
       saveSettings();
@@ -1257,7 +923,6 @@
       document.getElementById('modeManual').classList.toggle('active', mode === 'manual');
       document.getElementById('modeStagger').classList.toggle('active', mode === 'stagger');
       document.getElementById('staggerConfigRow').classList.toggle('hidden', mode !== 'stagger');
-      renderAthletesGrid();
     }
 
     function setStaggerSeconds(sec) {
@@ -1265,9 +930,7 @@
       state.settings.staggerSeconds = val;
       saveSettings();
       document.getElementById('customStaggerInput').value = val;
-      document.querySelectorAll('.stagger-chip').forEach((c) => {
-        c.classList.toggle('active', Number(c.dataset.sec) === val);
-      });
+      document.querySelectorAll('.stagger-chip').forEach((c) => c.classList.toggle('active', Number(c.dataset.sec) === val));
     }
 
     function setTotalDist(m) {
@@ -1275,25 +938,17 @@
       state.settings.totalDist = val;
       saveSettings();
       document.getElementById('customTotalDist').value = val;
-      document.querySelectorAll('.total-chip').forEach((c) => {
-        c.classList.toggle('active', Number(c.dataset.m) === val);
-      });
+      document.querySelectorAll('.total-chip').forEach((c) => c.classList.toggle('active', Number(c.dataset.m) === val));
     }
 
     function setSplitDist(m) {
       const val = Math.max(50, Number(m) || 200);
       state.settings.splitDist = val;
       saveSettings();
-      document.querySelectorAll('.split-chip').forEach((c) => {
-        c.classList.toggle('active', Number(c.dataset.m) === val);
-      });
+      document.querySelectorAll('.split-chip').forEach((c) => c.classList.toggle('active', Number(c.dataset.m) === val));
     }
 
-    function startAthleteRun(ath, nowPerf) {
-      ath.running = true;
-      ath.finished = false;
-      ath.startPerf = nowPerf - ath.elapsedMs;
-    }
+    function startAthleteRun(ath, now) { ath.running = true; ath.finished = false; ath.startPerf = now - ath.elapsedMs; }
 
     function handleMainStart() {
       const now = performance.now();
@@ -1303,24 +958,16 @@
         document.getElementById('swStatePill').textContent = 'LÄUFT';
       }
       if (state.settings.startMode === 'mass') {
-        state.athletes.forEach((a) => {
-          if (!a.finished && !a.running) startAthleteRun(a, now);
-        });
+        state.athletes.forEach((a) => { if (!a.finished && !a.running) startAthleteRun(a, now); });
       } else if (state.settings.startMode === 'stagger') {
         const ready = state.athletes.filter((a) => !a.running && !a.finished);
         if (ready.length > 0) {
           startAthleteRun(ready[0], now);
           state.staggerQueue = ready.slice(1).map((ath, idx) => ({
-            athleteId: ath.id,
-            name: ath.name,
-            triggerPerf: now + (idx + 1) * state.settings.staggerSeconds * 1000,
+            athleteId: ath.id, name: ath.name, triggerPerf: now + (idx + 1) * state.settings.staggerSeconds * 1000,
           }));
-          if (state.staggerQueue.length > 0) {
-            document.getElementById('staggerBanner').classList.remove('hidden');
-          }
+          if (state.staggerQueue.length > 0) document.getElementById('staggerBanner').classList.remove('hidden');
         }
-      } else {
-        showToast('Einzelstart aktiv: Starte Athleten direkt auf ihrer Kachel.', 'info');
       }
       renderAthletesGrid();
     }
@@ -1338,9 +985,7 @@
         document.getElementById('swStatePill').textContent = 'GESTOPPT';
       }
       cancelStaggerQueue();
-      state.athletes.forEach((a) => {
-        if (a.running) recordSplit(a.id, true);
-      });
+      state.athletes.forEach((a) => { if (a.running) recordSplit(a.id, true); });
       renderAthletesGrid();
     }
 
@@ -1360,56 +1005,33 @@
     function recordSplit(id, isFinish = false) {
       const ath = state.athletes.find((a) => a.id === id);
       if (!ath || !ath.running) return;
-      const now = performance.now();
-      const totalMs = now - ath.startPerf;
+      const totalMs = performance.now() - ath.startPerf;
       const prevMs = ath.splits.length ? ath.splits[ath.splits.length - 1].totalMs : 0;
-      const lapMs = totalMs - prevMs;
       const prevDist = ath.splits.length ? ath.splits[ath.splits.length - 1].dist : 0;
       const dist = isFinish ? state.settings.totalDist : Math.min(state.settings.totalDist, prevDist + state.settings.splitDist);
-
-      ath.splits.push({ dist, lapMs, totalMs, hr: ath.hr || null, isFinish });
-      if (isFinish) {
-        ath.elapsedMs = totalMs;
-        ath.running = false;
-        ath.finished = true;
-      }
+      ath.splits.push({ dist, lapMs: totalMs - prevMs, totalMs, hr: ath.hr || null, isFinish });
+      if (isFinish) { ath.elapsedMs = totalMs; ath.running = false; ath.finished = true; }
       renderAthletesGrid();
     }
 
-    function splitAllRunning() {
-      state.athletes.forEach((a) => {
-        if (a.running) recordSplit(a.id, false);
-      });
-    }
+    function splitAllRunning() { state.athletes.forEach((a) => { if (a.running) recordSplit(a.id, false); }); }
 
     function requestResetAll() {
-      openConfirmModal(
-        'Stoppuhr zurücksetzen?',
-        'Alle aktuellen Laufzeiten und Splits werden auf 00:00.00 zurückgesetzt.',
-        [
-          { label: 'Abbrechen', cls: 'btn-outline', onClick: closeConfirmModal },
-          {
-            label: 'Zurücksetzen',
-            cls: 'btn-danger',
-            onClick: () => {
-              closeConfirmModal();
-              cancelStaggerQueue();
-              state.master = { running: false, startPerf: 0, accumulatedMs: 0 };
-              document.getElementById('masterStopwatch').textContent = '00:00.00';
-              document.getElementById('swStatePill').textContent = 'BEREIT';
-              state.athletes.forEach((a) => {
-                a.running = false;
-                a.finished = false;
-                a.elapsedMs = 0;
-                a.splits = [];
-                a.hrHistory = [];
-              });
-              renderAthletesGrid();
-              showToast('Stoppuhr zurückgesetzt.', 'info');
-            },
+      openConfirmModal('Stoppuhr zurücksetzen?', 'Alle aktuellen Laufzeiten und Splits werden auf 00:00.00 zurückgesetzt.', [
+        { label: 'Abbrechen', cls: 'btn-outline', onClick: closeConfirmModal },
+        {
+          label: 'Zurücksetzen', cls: 'btn-danger', onClick: () => {
+            closeConfirmModal();
+            cancelStaggerQueue();
+            state.master = { running: false, startPerf: 0, accumulatedMs: 0 };
+            document.getElementById('masterStopwatch').textContent = '00:00.00';
+            document.getElementById('swStatePill').textContent = 'BEREIT';
+            state.athletes.forEach((a) => { a.running = false; a.finished = false; a.elapsedMs = 0; a.splits = []; a.hrHistory = a.hr ? [a.hr] : []; });
+            renderAthletesGrid();
+            showToast('Stoppuhr zurückgesetzt.', 'info');
           },
-        ]
-      );
+        },
+      ]);
     }
 
     function saveCurrentSessionToHistory() {
@@ -1421,190 +1043,158 @@
 
       if (state.athletes.length === 0) {
         state.history.unshift({
-          id: 'sw_' + Date.now(),
-          source: 'stopwatch',
-          sensorName: 'Stoppuhr',
-          deviceName: 'Stoppuhr',
-          dateIso: nowIso,
-          title,
-          totalDist: state.settings.totalDist,
-          durationMs: masterMs,
-          avgHr: null,
-          maxHr: null,
-          minHr: null,
-          hrSamples: [],
-          notes: '',
-          athletes: [],
+          id: 'sw_' + Date.now(), source: 'stopwatch', sensorName: 'Stoppuhr', dateIso: nowIso,
+          title, totalDist: state.settings.totalDist, durationMs: masterMs,
+          avgHr: null, maxHr: null, minHr: null, hrSamples: [], notes: '',
         });
         saveHistory();
         if (titleInput) titleInput.value = '';
-        showToast(`Einheit "${title}" in Historie gespeichert!`, 'success');
+        showToast(`Einheit "${title}" gespeichert!`, 'success');
         return;
       }
 
-      let savedCount = 0;
       state.athletes.forEach((a, idx) => {
         const ms = a.running ? (now - a.startPerf) : (a.elapsedMs || masterMs);
         const hrs = a.hrHistory.length ? [...a.hrHistory] : (a.hr ? [a.hr] : []);
         const avgHr = hrs.length ? Math.round(hrs.reduce((s, v) => s + v, 0) / hrs.length) : null;
         const maxHr = hrs.length ? Math.max(...hrs) : null;
         const minHr = hrs.length ? Math.min(...hrs) : null;
-        const sensorName = a.deviceName || a.name || 'Unbekannter Sensor';
-
-        const entry = {
-          id: `sw_${Date.now()}_${idx}`,
-          source: 'stopwatch',
-          sensorName,
-          deviceId: a.deviceId || '',
-          deviceName: sensorName,
-          dateIso: nowIso,
-          title: `${title} (${a.name})`,
-          totalDist: state.settings.totalDist,
-          durationMs: ms,
-          avgHr,
-          maxHr,
-          minHr,
-          hrSamples: hrs,
-          notes: '',
-          athletes: [{ name: a.name, elapsedMs: ms, splits: a.splits, avgHr, maxHr, minHr, hrSamples: hrs }],
-        };
-        state.history.unshift(entry);
-        savedCount++;
+        state.history.unshift({
+          id: `sw_${Date.now()}_${idx}`, source: 'stopwatch',
+          sensorName: a.deviceName || a.name || 'Unbekannt', deviceId: a.deviceId || '',
+          dateIso: nowIso, title: `${title} (${a.name})`, totalDist: state.settings.totalDist,
+          durationMs: ms, avgHr, maxHr, minHr, hrSamples: hrs, notes: '',
+        });
       });
-
       saveHistory();
       if (titleInput) titleInput.value = '';
-      showToast(`${savedCount} Sensor-Einheit(en) für "${title}" gespeichert!`, 'success');
+      showToast(`${state.athletes.length} Sensor-Einheit(en) gespeichert!`, 'success');
     }
+
+    function tickLoop() {
+      const now = performance.now();
+      if (state.master.running) {
+        document.getElementById('masterStopwatch').textContent = formatTime(now - state.master.startPerf);
+      }
+      if (state.staggerQueue.length > 0) {
+        const next = state.staggerQueue[0];
+        const rem = next.triggerPerf - now;
+        if (rem <= 0) {
+          state.staggerQueue.shift();
+          const ath = state.athletes.find((a) => a.id === next.athleteId);
+          if (ath && !ath.running && !ath.finished) { startAthleteRun(ath, now); renderAthletesGrid(); }
+          if (state.staggerQueue.length === 0) document.getElementById('staggerBanner').classList.add('hidden');
+        } else {
+          document.getElementById('staggerNextName').textContent = next.name;
+          document.getElementById('staggerCountdownVal').textContent = `${(rem / 1000).toFixed(1)} s`;
+        }
+      }
+      state.athletes.forEach((a) => {
+        if (a.running) {
+          const el = document.getElementById(`timer_${a.id}`);
+          if (el) el.textContent = formatTime(now - a.startPerf);
+        }
+      });
+      requestAnimationFrame(tickLoop);
+    }
+
+    /* ========================================================================
+       6. HISTORIE, SVG-SPARKLINE & GOOGLE SHEETS CSV-EXPORT
+       ======================================================================== */
+    function renderSparklineSvg(samples) {
+      if (!Array.isArray(samples) || samples.length < 2) return '';
+      const w = 320, h = 58, pad = 4;
+      const min = Math.min(...samples), max = Math.max(...samples);
+      const span = Math.max(1, max - min);
+      const pts = samples.map((v, i) => {
+        const x = pad + (i / (samples.length - 1)) * (w - pad * 2);
+        const y = h - pad - ((v - min) / span) * (h - pad * 2);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(' ');
+      return `<svg viewBox="0 0 ${w} ${h}" style="width:100%; height:58px; display:block;"><polyline fill="none" stroke="#ef4444" stroke-width="2.2" stroke-linejoin="round" points="${pts}" /></svg>`;
+    }
+
     function getHistorySensorName(item) {
       return (item && (item.sensorName || item.deviceName)) ? String(item.sensorName || item.deviceName).trim() : 'Unbekannt';
     }
 
-    function getAllKnownSensorsWithCounts() {
+    function getSensorsWithCounts() {
       const counts = new Map();
       KNOWN_SENSORS.forEach((s) => counts.set(s, 0));
-      state.history.forEach((h) => {
-        const s = getHistorySensorName(h);
-        counts.set(s, (counts.get(s) || 0) + 1);
-      });
+      state.history.forEach((h) => { const s = getHistorySensorName(h); counts.set(s, (counts.get(s) || 0) + 1); });
       return Array.from(counts.entries());
     }
 
     function updateHistorySensorControls() {
       const csvSel = document.getElementById('csvSensorSelect');
       const filterSel = document.getElementById('historyFilterSelect');
-      const sensors = getAllKnownSensorsWithCounts();
-
+      const sensors = getSensorsWithCounts();
       if (csvSel) {
         const prev = csvSel.value;
-        const opts = sensors.map(([name, cnt]) => `<option value="${escapeHtml(name)}">${escapeHtml(name)} (${cnt} Einheiten)</option>`);
-        opts.push(`<option value="__ALL__">Alle Sensoren (kombiniert, mit Sensor-Spalte · ${state.history.length})</option>`);
-        csvSel.innerHTML = opts.join('');
-        if (prev && Array.from(csvSel.options).some((o) => o.value === prev)) {
-          csvSel.value = prev;
-        }
+        csvSel.innerHTML = sensors.map(([n, c]) => `<option value="${escapeHtml(n)}">${escapeHtml(n)} (${c})</option>`).join('')
+          + `<option value="__ALL__">Alle Sensoren (${state.history.length})</option>`;
+        if (prev && Array.from(csvSel.options).some((o) => o.value === prev)) csvSel.value = prev;
       }
-
       if (filterSel) {
-        const opts = [`<option value="__ALL__">Alle Sensoren (${state.history.length})</option>`];
-        sensors.forEach(([name, cnt]) => {
-          opts.push(`<option value="${escapeHtml(name)}">${escapeHtml(name)} (${cnt})</option>`);
-        });
-        filterSel.innerHTML = opts.join('');
+        filterSel.innerHTML = `<option value="__ALL__">Alle Sensoren (${state.history.length})</option>`
+          + sensors.map(([n, c]) => `<option value="${escapeHtml(n)}">${escapeHtml(n)} (${c})</option>`).join('');
         filterSel.value = state.historyFilterSensor;
       }
-
       updateCsvPreview();
     }
 
-    function setHistorySensorFilter(val) {
-      state.historyFilterSensor = val || '__ALL__';
-      renderHistoryView();
-    }
+    function setHistorySensorFilter(val) { state.historyFilterSensor = val || '__ALL__'; renderHistoryView(); }
 
-    function buildSensorExportData(sensorKey) {
+    function buildExportData(sensorKey) {
       const isAll = sensorKey === '__ALL__';
-      const filtered = isAll
-        ? [...state.history]
-        : state.history.filter((h) => getHistorySensorName(h) === sensorKey);
-
-      const headers = isAll
-        ? ['Sensor', 'Datum', 'Uhrzeit', 'Quelle', 'Einheit / Titel', 'Dauer', 'Distanz (m)', 'Ø Puls (BPM)', 'Max Puls (BPM)', 'Min Puls (BPM)', 'Messpunkte', 'Notizen']
-        : ['Datum', 'Uhrzeit', 'Quelle', 'Einheit / Titel', 'Dauer', 'Distanz (m)', 'Ø Puls (BPM)', 'Max Puls (BPM)', 'Min Puls (BPM)', 'Messpunkte', 'Notizen'];
-
-      const rows = filtered.map((item) => {
-        const quelle = item.source === 'cl831' ? 'CL831 Speicher (0x22)' : 'Live-Stoppuhr';
-        const distVal = (item.totalDist != null && item.totalDist !== '') ? Math.round(Number(item.totalDist)) : '';
-        const avgVal = (item.avgHr != null && item.avgHr !== '') ? Math.round(Number(item.avgHr)) : '';
-        const maxVal = (item.maxHr != null && item.maxHr !== '') ? Math.round(Number(item.maxHr)) : '';
-        const minVal = (item.minHr != null && item.minHr !== '') ? Math.round(Number(item.minHr)) : '';
-        const countVal = Array.isArray(item.hrSamples) ? item.hrSamples.length : 0;
-        const baseRow = [
-          formatDateDe(item.dateIso),
-          formatTimeHmDe(item.dateIso),
-          quelle,
-          item.title || '',
-          formatDurationSec(item.durationMs),
-          distVal,
-          avgVal,
-          maxVal,
-          minVal,
-          countVal > 0 ? countVal : '',
-          item.notes || '',
-        ];
-        return isAll ? [getHistorySensorName(item), ...baseRow] : baseRow;
-      });
-
+      const filtered = isAll ? [...state.history] : state.history.filter((h) => getHistorySensorName(h) === sensorKey);
+      const headers = ['Datum', 'Uhrzeit', 'Quelle', 'Einheit / Titel', 'Dauer', 'Distanz (m)', 'Ø Puls (BPM)', 'Max Puls (BPM)', 'Min Puls (BPM)', 'Messpunkte', 'Notizen'];
+      const rows = filtered.map((it) => [
+        formatDateDe(it.dateIso),
+        formatTimeHmDe(it.dateIso),
+        it.source === 'cl831' ? 'CL831 Speicher (0x22)' : 'Live-Stoppuhr',
+        it.title || '',
+        formatDurationSec(it.durationMs),
+        it.totalDist != null ? Math.round(Number(it.totalDist)) : '',
+        it.avgHr != null ? Math.round(Number(it.avgHr)) : '',
+        it.maxHr != null ? Math.round(Number(it.maxHr)) : '',
+        it.minHr != null ? Math.round(Number(it.minHr)) : '',
+        Array.isArray(it.hrSamples) && it.hrSamples.length ? it.hrSamples.length : '',
+        it.notes || '',
+      ]);
       return { headers, rows };
     }
 
     function updateCsvPreview() {
-      const infoEl = document.getElementById('csvPreviewInfo');
+      const info = document.getElementById('csvPreviewInfo');
       const sel = document.getElementById('csvSensorSelect');
-      const noHeader = document.getElementById('csvNoHeader')?.checked;
-      if (!infoEl || !sel) return;
-      const sensorKey = sel.value || '__ALL__';
-      const { headers, rows } = buildSensorExportData(sensorKey);
-      const label = sensorKey === '__ALL__' ? 'Alle Sensoren' : sensorKey;
-      infoEl.innerHTML = `<strong>${escapeHtml(label)}:</strong> ${rows.length} Datenzeile(n) bereit · ${headers.length} Spalten (${noHeader ? 'ohne Kopfzeile → direkt ab Zelle A12 einfügen' : 'mit Kopfzeile'}).`;
+      const incH = !!document.getElementById('csvIncludeHeader')?.checked;
+      if (!info || !sel) return;
+      const { rows } = buildExportData(sel.value || '__ALL__');
+      info.innerHTML = `<strong>${escapeHtml(sel.value === '__ALL__' ? 'Alle Sensoren' : sel.value)}:</strong> ${rows.length} Zeile(n) · 11 Spalten (${incH ? 'mit Kopfzeile' : 'ohne Kopfzeile → ab Zelle A12'}).`;
     }
 
     function copySensorTsvForSheets() {
-      const sel = document.getElementById('csvSensorSelect');
-      const noHeader = document.getElementById('csvNoHeader')?.checked;
-      const sensorKey = sel ? sel.value : '__ALL__';
-      const { headers, rows } = buildSensorExportData(sensorKey);
-      if (rows.length === 0) {
-        showToast(`Keine Einheiten für ${sensorKey === '__ALL__' ? 'den Export' : sensorKey} vorhanden.`, 'warning');
-        return;
-      }
-      const lines = [];
-      if (!noHeader) lines.push(headers.join('\t'));
-      rows.forEach((r) => {
-        lines.push(r.map((cell) => String(cell == null ? '' : cell).replace(/[\t\r\n]+/g, ' ')).join('\t'));
-      });
-      copyTextToClipboard(
-        lines.join('\n'),
-        `📋 ${rows.length} Zeile(n) für ${sensorKey === '__ALL__' ? 'Google Sheets' : sensorKey} kopiert! Jetzt in Zelle A12 einfügen.`
-      );
+      const key = document.getElementById('csvSensorSelect')?.value || '__ALL__';
+      const incH = !!document.getElementById('csvIncludeHeader')?.checked;
+      const { headers, rows } = buildExportData(key);
+      if (rows.length === 0) { showToast('Keine Einheiten für diesen Sensor.', 'warning'); return; }
+      const lines = incH ? [headers.join('\t')] : [];
+      rows.forEach((r) => lines.push(r.map((c) => String(c == null ? '' : c).replace(/[\t\r\n]+/g, ' ')).join('\t')));
+      copyTextToClipboard(lines.join('\n'), `📋 ${rows.length} Zeile(n) kopiert – in Google Sheets (Zelle A12) einfügen!`);
     }
 
-    function triggerCsvFileDownload(sensorKey, delim, noHeader) {
-      const { headers, rows } = buildSensorExportData(sensorKey);
+    function triggerCsvDownload(sensorKey, delim, incH) {
+      const { headers, rows } = buildExportData(sensorKey);
       if (rows.length === 0) return false;
-      const lines = [];
-      if (!noHeader) lines.push(headers.map((h) => csvEscape(h, delim)).join(delim));
-      rows.forEach((r) => {
-        lines.push(r.map((c) => csvEscape(c, delim)).join(delim));
-      });
-      const bom = '\uFEFF';
-      const blob = new Blob([bom + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const lines = incH ? [headers.map((h) => csvEscape(h, delim)).join(delim)] : [];
+      rows.forEach((r) => lines.push(r.map((c) => csvEscape(c, delim)).join(delim)));
+      const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
-      const dateStr = new Date().toISOString().slice(0, 10);
-      const safeSensor = (sensorKey === '__ALL__' ? 'Alle_Sensoren' : sensorKey).replace(/[^a-zA-Z0-9_-]/g, '_');
       const a = document.createElement('a');
+      const safe = (sensorKey === '__ALL__' ? 'Alle_Sensoren' : sensorKey).replace(/[^a-zA-Z0-9_-]/g, '_');
       a.href = url;
-      a.download = `TrackPulseCoach_${safeSensor}_${dateStr}.csv`;
+      a.download = `TrackPulseCoach_${safe}_${new Date().toISOString().slice(0, 10)}.csv`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -1613,35 +1203,25 @@
     }
 
     function downloadSensorCsv() {
-      const sensorKey = document.getElementById('csvSensorSelect')?.value || '__ALL__';
+      const key = document.getElementById('csvSensorSelect')?.value || '__ALL__';
       const delim = document.getElementById('csvDelimiterSelect')?.value || ',';
-      const noHeader = !!document.getElementById('csvNoHeader')?.checked;
-      const ok = triggerCsvFileDownload(sensorKey, delim, noHeader);
-      if (ok) showToast(`CSV für ${sensorKey === '__ALL__' ? 'alle Sensoren' : sensorKey} heruntergeladen.`, 'success');
-      else showToast('Keine Einheiten für diesen Sensor vorhanden.', 'warning');
+      const incH = !!document.getElementById('csvIncludeHeader')?.checked;
+      if (triggerCsvDownload(key, delim, incH)) showToast('CSV heruntergeladen.', 'success');
+      else showToast('Keine Einheiten vorhanden.', 'warning');
     }
 
     function downloadAllSensorsCsv() {
       const delim = document.getElementById('csvDelimiterSelect')?.value || ',';
-      const noHeader = !!document.getElementById('csvNoHeader')?.checked;
-      const sensorsWithData = getAllKnownSensorsWithCounts().filter(([, cnt]) => cnt > 0);
-      if (sensorsWithData.length === 0) {
-        showToast('Noch keine Einheiten zum Exportieren vorhanden.', 'warning');
-        return;
-      }
-      sensorsWithData.forEach(([sensorName], idx) => {
-        setTimeout(() => {
-          triggerCsvFileDownload(sensorName, delim, noHeader);
-        }, idx * 350);
-      });
-      showToast(`Starte Download von ${sensorsWithData.length} Sensor-CSV-Datei(en)…`, 'success');
+      const incH = !!document.getElementById('csvIncludeHeader')?.checked;
+      const list = getSensorsWithCounts().filter(([, c]) => c > 0);
+      if (list.length === 0) { showToast('Keine Einheiten vorhanden.', 'warning'); return; }
+      list.forEach(([name], i) => setTimeout(() => triggerCsvDownload(name, delim, incH), i * 320));
+      showToast(`Lade ${list.length} Sensor-CSV-Datei(en)…`, 'success');
     }
 
-    function updateHistoryNote(id, value) {
+    function updateHistoryNote(id, val) {
       const item = state.history.find((h) => h.id === id);
-      if (!item) return;
-      item.notes = String(value || '');
-      saveHistory();
+      if (item) { item.notes = String(val || ''); saveHistory(); }
     }
 
     function renderHistoryView() {
@@ -1650,73 +1230,39 @@
       const items = state.historyFilterSensor === '__ALL__'
         ? state.history
         : state.history.filter((h) => getHistorySensorName(h) === state.historyFilterSensor);
-
       if (items.length === 0) {
-        list.innerHTML = `<div class="empty-state"><strong>Keine Einheiten für diese Auswahl.</strong><p style="color:var(--text-muted); margin-top:6px; font-size:0.85rem;">Speichere eine Stoppuhr-Einheit oder importiere Logs direkt vom CL831-Sensor.</p></div>`;
+        list.innerHTML = '<div class="empty-state"><strong>Noch keine Einheiten vorhanden.</strong></div>';
         return;
       }
-
-      list.innerHTML = items.map((item) => {
-        const expanded = state.expandedHistoryIds.has(item.id);
-        const dt = `${formatDateDe(item.dateIso)}, ${formatTimeHmDe(item.dateIso)}`;
-        const isCl831 = item.source === 'cl831';
-        const sensorName = getHistorySensorName(item);
-        const sensorBadge = `<span class="pill" style="background:rgba(16, 185, 129, 0.2); border:1px solid var(--success);">📡 ${escapeHtml(sensorName)}</span>`;
-        const badge = isCl831
-          ? `<span class="pill" style="background:rgba(245, 158, 11, 0.2); border:1px solid var(--warning);">⌚ CL831 Speicher</span>`
-          : `<span class="pill" style="background:rgba(37, 99, 235, 0.2); border:1px solid var(--primary);">⏱ Stoppuhr</span>`;
-
-        const athRows = (item.athletes || []).map((a) => `
-          <tr>
-            <td><strong>${escapeHtml(a.name)}</strong></td>
-            <td class="tabular">${formatTime(a.elapsedMs)}</td>
-            <td class="tabular">${formatPace(a.elapsedMs, item.totalDist)}</td>
-            <td class="tabular">${a.avgHr ?? '–'} / ${a.maxHr ?? '–'}</td>
-          </tr>
-        `).join('');
-
+      list.innerHTML = items.map((it) => {
+        const exp = state.expandedHistoryIds.has(it.id);
+        const sensor = getHistorySensorName(it);
+        const isCl = it.source === 'cl831';
         return `
           <div class="history-item">
-            <div class="history-head" onclick="toggleHistoryExpand('${item.id}')">
+            <div class="history-head" onclick="toggleHistoryExpand('${it.id}')">
               <div>
-                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                  ${sensorBadge}
-                  ${badge}
-                  <strong style="font-size:1rem;">${escapeHtml(item.title)}</strong>
+                <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                  <span class="pill" style="border:1px solid var(--success);">📡 ${escapeHtml(sensor)}</span>
+                  <span class="pill" style="border:1px solid ${isCl ? 'var(--warning)' : 'var(--primary)'};">${isCl ? '⌚ CL831 (0x22)' : '⏱ Stoppuhr'}</span>
+                  <strong>${escapeHtml(it.title)}</strong>
                 </div>
-                <div style="font-size:0.78rem; color:var(--text-muted); margin-top:4px;" class="tabular">
-                  ${dt} · Dauer: ${formatDurationSec(item.durationMs)}${item.totalDist ? ` · ${item.totalDist} m` : ''} · Ø ${item.avgHr ?? '–'} bpm · Max ${item.maxHr ?? '–'} · Min ${item.minHr ?? '–'}
+                <div class="tabular" style="font-size:0.78rem; color:var(--text-muted); margin-top:4px;">
+                  ${formatDateDe(it.dateIso)}, ${formatTimeHmDe(it.dateIso)} · Dauer ${formatDurationSec(it.durationMs)} · Ø ${it.avgHr ?? '–'} · Max ${it.maxHr ?? '–'} · Min ${it.minHr ?? '–'} bpm
                 </div>
               </div>
-              <button type="button" class="btn btn-sm btn-danger" onclick="event.stopPropagation(); deleteHistoryItem('${item.id}')">🗑 Löschen</button>
+              <button type="button" class="btn btn-sm btn-danger" onclick="event.stopPropagation(); deleteHistoryItem('${it.id}')">🗑 Löschen</button>
             </div>
-            ${expanded ? `
+            ${exp ? `
               <div class="history-body">
-                <div style="margin-bottom:10px;">
-                  <label style="display:block; font-size:0.74rem; font-weight:900; color:var(--text-muted); margin-bottom:4px;">NOTIZ (WIRD IN SPALTE K EXPORTIERT)</label>
-                  <input type="text" class="form-control" value="${escapeHtml(item.notes || '')}" placeholder="Notiz zur Einheit…" onchange="updateHistoryNote('${item.id}', this.value)" />
-                </div>
-                ${Array.isArray(item.hrSamples) && item.hrSamples.length > 1 ? `
+                <label style="display:block; font-size:0.72rem; font-weight:900; color:var(--text-muted); margin-bottom:4px;">NOTIZ (SPALTE K)</label>
+                <input type="text" class="form-control" value="${escapeHtml(it.notes || '')}" placeholder="Notiz eingeben…" onchange="updateHistoryNote('${it.id}', this.value)" />
+                ${Array.isArray(it.hrSamples) && it.hrSamples.length > 1 ? `
                   <div class="sparkline-box">
-                    <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
-                      <span class="pill tabular">Ø ${item.avgHr ?? '–'} bpm</span>
-                      <span class="pill tabular">Max ${item.maxHr ?? '–'} bpm</span>
-                      <span class="pill tabular">Min ${item.minHr ?? '–'} bpm</span>
-                      <span class="pill tabular">${item.hrSamples.length} Messpunkte</span>
-                    </div>
-                    ${renderSparklineSvg(item.hrSamples)}
-                  </div>
-                ` : ''}
-                ${!isCl831 && (item.athletes || []).length > 0 ? `
-                  <div class="table-wrap" style="margin-top:10px;">
-                    <table class="log-table">
-                      <thead><tr><th>Athlet</th><th>Zeit</th><th>Pace</th><th>Ø / Max HF</th></tr></thead>
-                      <tbody>${athRows}</tbody>
-                    </table>
-                  </div>
-                ` : ''}
-              </div>
-            ` : ''}
+                    <div style="font-size:0.74rem; color:var(--text-muted); margin-bottom:4px;" class="tabular">${it.hrSamples.length} Messpunkte · Ø ${it.avgHr} / Max ${it.maxHr} / Min ${it.minHr} bpm</div>
+                    ${renderSparklineSvg(it.hrSamples)}
+                  </div>` : ''}
+              </div>` : ''}
           </div>
         `;
       }).join('');
@@ -1729,71 +1275,56 @@
     }
 
     function deleteHistoryItem(id) {
-      openConfirmModal(
-        'Einheit löschen?',
-        'Diese Einheit wird dauerhaft aus der Historie entfernt.',
-        [
-          { label: 'Abbrechen', cls: 'btn-outline', onClick: closeConfirmModal },
-          {
-            label: 'Löschen',
-            cls: 'btn-danger',
-            onClick: () => {
-              closeConfirmModal();
-              state.history = state.history.filter((h) => h.id !== id);
-              saveHistory();
-              renderHistoryView();
-              showToast('Einheit gelöscht.', 'info');
-            },
+      openConfirmModal('Einheit löschen?', 'Diese Einheit wird dauerhaft entfernt.', [
+        { label: 'Abbrechen', cls: 'btn-outline', onClick: closeConfirmModal },
+        {
+          label: 'Löschen', cls: 'btn-danger', onClick: () => {
+            closeConfirmModal();
+            state.history = state.history.filter((h) => h.id !== id);
+            saveHistory();
+            renderHistoryView();
+            showToast('Einheit gelöscht.', 'info');
           },
-        ]
-      );
+        },
+      ]);
     }
 
-    /* ==========================================================================
-       9. PROFILE & JSON-BACKUP
-       ========================================================================== */
+    /* ========================================================================
+       7. PROFILE & JSON-BACKUP
+       ======================================================================== */
     function addProfileForm(ev) {
       ev.preventDefault();
-      const nameEl = document.getElementById('newProfName');
-      const maxEl = document.getElementById('newProfMaxHr');
-      const restEl = document.getElementById('newProfRestHr');
-      const name = nameEl.value.trim();
+      const sensor = document.getElementById('newProfSensor').value.trim();
+      const name = document.getElementById('newProfName').value.trim();
+      const maxHr = Number(document.getElementById('newProfMaxHr').value) || 190;
       if (!name) return;
-      state.profiles.push({
-        id: 'prof_' + Date.now(),
-        name,
-        maxHr: Number(maxEl.value) || 190,
-        restHr: Number(restEl.value) || 60,
-        deviceId: '',
-        deviceName: '',
-      });
-      nameEl.value = '';
+      state.profiles.push({ id: 'prof_' + Date.now(), name, maxHr, deviceId: '', deviceName: sensor });
+      document.getElementById('newProfSensor').value = '';
+      document.getElementById('newProfName').value = '';
       saveProfiles();
       renderProfilesView();
-      renderAthletesGrid();
-      showToast(`Profil "${name}" angelegt.`, 'success');
+      showToast(`Profil "${name}" gespeichert.`, 'success');
     }
 
     function deleteProfile(id) {
       state.profiles = state.profiles.filter((p) => p.id !== id);
       saveProfiles();
       renderProfilesView();
-      renderAthletesGrid();
       showToast('Profil gelöscht.', 'info');
     }
 
     function renderProfilesView() {
       const list = document.getElementById('profilesList');
       if (state.profiles.length === 0) {
-        list.innerHTML = `<div class="empty-state"><strong>Noch keine Profile angelegt.</strong></div>`;
+        list.innerHTML = '<div class="empty-state"><strong>Noch keine Profile angelegt.</strong></div>';
         return;
       }
       list.innerHTML = state.profiles.map((p) => `
         <div class="profile-card">
           <div>
-            <div style="font-weight:900;">${escapeHtml(p.name)}</div>
-            <div style="font-size:0.78rem; color:var(--text-muted);" class="tabular">
-              Max-HF: ${p.maxHr} bpm · Ruhe-HF: ${p.restHr || 60} bpm${p.deviceId ? ` · Sensor: ${escapeHtml(p.deviceName || shortDeviceId(p.deviceId))}` : ''}
+            <strong>${escapeHtml(p.name)}</strong>
+            <div class="tabular" style="font-size:0.78rem; color:var(--text-muted);">
+              Max-HF: ${p.maxHr} bpm ${p.deviceName ? '· Sensor: ' + escapeHtml(p.deviceName) : ''}
             </div>
           </div>
           <button type="button" class="btn btn-sm btn-danger" onclick="deleteProfile('${p.id}')">🗑 Löschen</button>
@@ -1802,139 +1333,68 @@
     }
 
     function exportBackupJson() {
-      const payload = {
-        app: 'TrackPulse Coach',
-        exportedAt: new Date().toISOString(),
-        profiles: state.profiles,
-        history: state.history,
-        settings: state.settings,
-      };
+      const payload = { app: 'TrackPulse Coach', exportedAt: new Date().toISOString(), profiles: state.profiles, history: state.history, settings: state.settings };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'trackpulse-backup.json';
+      a.download = `trackpulse-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      showToast('Backup als trackpulse-backup.json exportiert.', 'success');
+      showToast('JSON-Backup exportiert.', 'success');
     }
 
     function handleBackupImport(ev) {
       const file = ev.target.files && ev.target.files[0];
       if (!file) return;
       const reader = new FileReader();
-    function requestClearHistoryOnly() {
-      openConfirmModal(
-        'Historie komplett leeren?',
-        'Alle gespeicherten Einheiten werden entfernt. Deine Athleten-Profile bleiben erhalten.',
-        [
-          { label: 'Abbrechen', cls: 'btn-outline', onClick: closeConfirmModal },
-          {
-            label: 'Historie leeren',
-            cls: 'btn-danger',
-            onClick: () => {
-              closeConfirmModal();
-              state.history = [];
-              saveHistory();
-              renderHistoryView();
-              showToast('Historie geleert.', 'warning');
-            },
-          },
-        ]
-      );
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(String(reader.result || '{}'));
+          if (Array.isArray(data.profiles)) state.profiles = data.profiles;
+          if (Array.isArray(data.history)) state.history = data.history;
+          if (data.settings && typeof data.settings === 'object') state.settings = { ...state.settings, ...data.settings };
+          saveProfiles(); saveHistory(); saveSettings();
+          applyTheme(); renderProfilesView(); renderHistoryView();
+          showToast('JSON-Backup erfolgreich importiert!', 'success');
+        } catch (_) {
+          showToast('Ungültige Backup-Datei.', 'danger');
+        }
+      };
+      reader.readAsText(file);
+      ev.target.value = '';
     }
 
     function requestResetAllData() {
-      openConfirmModal(
-        'Alle Daten zurücksetzen?',
-        'Alle gespeicherten Profile, Einheiten und Einstellungen werden dauerhaft gelöscht.',
-        [
-          { label: 'Abbrechen', cls: 'btn-outline', onClick: closeConfirmModal },
-          {
-            label: 'Alles löschen',
-            cls: 'btn-danger',
-            onClick: () => {
-              closeConfirmModal();
-              state.profiles = [];
-              state.history = [];
-              localStorage.removeItem(LS_PROFILES);
-              localStorage.removeItem(LS_HISTORY);
-              localStorage.removeItem(LS_SETTINGS);
-              updateBadges();
-              renderProfilesView();
-              renderHistoryView();
-              showToast('Alle lokalen Daten wurden gelöscht.', 'warning');
-            },
+      openConfirmModal('Alle Daten löschen?', 'Alle Profile, Historien-Einheiten und Einstellungen werden unwiderruflich gelöscht.', [
+        { label: 'Abbrechen', cls: 'btn-outline', onClick: closeConfirmModal },
+        {
+          label: 'Alles löschen', cls: 'btn-danger', onClick: () => {
+            closeConfirmModal();
+            state.profiles = []; state.history = [];
+            localStorage.removeItem(LS_PROFILES); localStorage.removeItem(LS_HISTORY); localStorage.removeItem(LS_SETTINGS);
+            updateBadges(); renderProfilesView(); renderHistoryView();
+            showToast('Alle lokalen Daten gelöscht.', 'warning');
           },
-        ]
-      );
+        },
+      ]);
     }
 
-    /* ==========================================================================
-       10. BLE GATT-DIAGNOSE MODAL
-       ========================================================================== */
-    const GATT_STANDARD_UUIDS = {
-      '00001800-0000-1000-8000-00805f9b34fb': 'Generic Access (0x1800)',
-      '00001801-0000-1000-8000-00805f9b34fb': 'Generic Attribute (0x1801)',
-      '0000180a-0000-1000-8000-00805f9b34fb': 'Device Information (0x180A)',
-      '0000180d-0000-1000-8000-00805f9b34fb': 'Heart Rate Service (0x180D)',
-      '0000180f-0000-1000-8000-00805f9b34fb': 'Battery Service (0x180F)',
-      'aae28f00-71b5-42a1-8c3c-f9cf6ac969d0': 'Chileaf / Sportstech sPulse Custom Service',
-    };
-
-    const GATT_CHAR_NAMES = {
-      '00002a00-0000-1000-8000-00805f9b34fb': 'Device Name',
-      '00002a19-0000-1000-8000-00805f9b34fb': 'Battery Level',
-      '00002a24-0000-1000-8000-00805f9b34fb': 'Model Number',
-      '00002a26-0000-1000-8000-00805f9b34fb': 'Firmware Revision',
-      '00002a27-0000-1000-8000-00805f9b34fb': 'Hardware Revision',
-      '00002a29-0000-1000-8000-00805f9b34fb': 'Manufacturer Name',
-      '00002a37-0000-1000-8000-00805f9b34fb': 'Heart Rate Measurement',
-      '00002a38-0000-1000-8000-00805f9b34fb': 'Body Sensor Location',
-      'aae28f01-71b5-42a1-8c3c-f9cf6ac969d0': 'Chileaf TX (Notify)',
-      'aae28f02-71b5-42a1-8c3c-f9cf6ac969d0': 'Chileaf RX (Write)',
-    };
-
-    function isCustomGattService(uuid) {
-      const u = String(uuid || '').toLowerCase();
-      return !(
-        u.startsWith('00001800-') ||
-        u.startsWith('00001801-') ||
-        u.startsWith('0000180a-') ||
-        u.startsWith('0000180d-') ||
-        u.startsWith('0000180f-')
-      );
-    }
-
-    function normalizeOptionalUuid(raw) {
-      const s = String(raw || '').trim().toLowerCase();
-      if (!s) return null;
-      if (/^0x[0-9a-f]{4}$/.test(s)) return parseInt(s, 16);
-      if (/^[0-9a-f]{4}$/.test(s)) return parseInt('0x' + s, 16);
-      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s)) return s;
-      return null;
-    }
-
-    function openGattModal() {
-      document.getElementById('gattModal').classList.remove('hidden');
-    }
-
-    function closeGattModal() {
-      document.getElementById('gattModal').classList.add('hidden');
-    }
+    /* ========================================================================
+       8. GATT-DIAGNOSE & CL831 SPEICHER-TEST (0x21 / 0x22 / 0x08)
+       ======================================================================== */
+    function openGattModal() { document.getElementById('gattModal').classList.remove('hidden'); }
+    function closeGattModal() { document.getElementById('gattModal').classList.add('hidden'); }
 
     function setGattStatus(html, mode = '') {
       const box = document.getElementById('gattStatusBox');
-      if (!box) return;
-      box.className = 'gatt-status-box' + (mode ? ' ' + mode : '');
-      box.innerHTML = html;
+      if (box) { box.className = 'status-box' + (mode ? ' ' + mode : ''); box.innerHTML = html; }
     }
 
     function updateGattDisconnectButton() {
       const btn = document.getElementById('gattDisconnectBtn');
-      if (!btn) return;
-      const connected = !!(state.gattDiagDevice && state.gattDiagDevice.gatt && state.gattDiagDevice.gatt.connected);
-      btn.classList.toggle('hidden', !connected);
+      const conn = !!(state.gattDiagDevice && state.gattDiagDevice.gatt && state.gattDiagDevice.gatt.connected);
+      if (btn) btn.classList.toggle('hidden', !conn);
     }
 
     function disconnectGattDiag() {
@@ -1942,716 +1402,308 @@
         try { state.gattDiagDevice.gatt.disconnect(); } catch (_) {}
       }
       state.gattDiagServer = null;
-      state.cl831RxChar = null;
       state.cl831SubscribedDeviceId = null;
       updateGattDisconnectButton();
       showToast('Diagnose-Verbindung getrennt.', 'info');
     }
 
     async function runGattScan() {
-      const copyBtn = document.getElementById('gattCopyBtn');
-      const resultsEl = document.getElementById('gattResults');
-      const scanBtn = document.getElementById('gattScanBtn');
-      state.lastGattReport = '';
-      if (copyBtn && state.cl831Logs.length === 0) copyBtn.disabled = true;
-      if (resultsEl) resultsEl.innerHTML = '';
-
-      if (!('bluetooth' in navigator)) {
-        setGattStatus('Web Bluetooth wird in diesem Browser nicht unterstützt.', 'error');
-        return;
-      }
-
-      const optionalServices = [
-        HR_SERVICE_UUID,
-        BATTERY_SERVICE_UUID,
-        DEVICE_INFO_UUID,
-        GENERIC_ACCESS_UUID,
-        CHILEAF_CUSTOM_UUID,
-      ];
-
-      const customRaw = document.getElementById('gattCustomUuid')?.value || '';
-      if (customRaw.trim()) {
-        const parsed = normalizeOptionalUuid(customRaw);
-        if (parsed !== null) optionalServices.push(parsed);
-        else showToast('Ungültiges UUID-Format ignoriert.', 'warning');
-      }
+      if (!('bluetooth' in navigator)) { setGattStatus('Web Bluetooth nicht unterstützt.', 'error'); return; }
+      const optionalServices = [HR_SERVICE_UUID, BATTERY_SERVICE_UUID, DEVICE_INFO_UUID, GENERIC_ACCESS_UUID, CHILEAF_CUSTOM_UUID];
+      const extra = (document.getElementById('gattCustomUuid')?.value || '').trim().toLowerCase();
+      if (extra) optionalServices.push(extra);
 
       try {
-        if (scanBtn) scanBtn.disabled = true;
-        setGattStatus('Öffne Bluetooth-Auswahl… Bitte Sportstech sPulse auswählen.');
+        setGattStatus('Öffne Bluetooth-Auswahl…');
         const device = await navigator.bluetooth.requestDevice({
-          filters: [
-            { services: ['heart_rate'] },
-            { namePrefix: 'sPulse' },
-            { namePrefix: 'CL831' },
-            { namePrefix: 'CL839' },
-          ],
+          filters: [{ services: ['heart_rate'] }, { namePrefix: 'sPulse' }, { namePrefix: 'CL831' }],
           optionalServices,
         });
-
-        setGattStatus(`Verbinde mit <strong>${escapeHtml(device.name || 'BLE-Gerät')}</strong>…`);
         const server = await device.gatt.connect();
         state.gattDiagDevice = device;
         state.gattDiagServer = server;
-        state.cl831RxChar = null;
         state.cl831SubscribedDeviceId = null;
         updateGattDisconnectButton();
+        device.addEventListener('gattserverdisconnected', () => { state.gattDiagServer = null; state.cl831SubscribedDeviceId = null; updateGattDisconnectButton(); });
 
-        device.addEventListener('gattserverdisconnected', () => {
-          state.gattDiagServer = null;
-          state.cl831RxChar = null;
-          state.cl831SubscribedDeviceId = null;
-          updateGattDisconnectButton();
-        });
-
-        setGattStatus('Lese GATT-Dienste und Characteristics aus…');
         const services = await server.getPrimaryServices();
-        const parsedServices = [];
-
+        const parsed = [];
         for (const svc of services) {
-          const svcUuid = String(svc.uuid).toLowerCase();
-          const svcObj = {
-            uuid: svcUuid,
-            label: GATT_STANDARD_UUIDS[svcUuid] || (isCustomGattService(svcUuid) ? 'Custom Service' : 'Standard Service'),
-            isCustom: isCustomGattService(svcUuid),
-            characteristics: [],
-          };
+          const u = String(svc.uuid).toLowerCase();
+          const isCustom = !u.startsWith('0000180');
+          const chars = [];
           try {
-            const chars = await svc.getCharacteristics();
-            for (const ch of chars) {
-              const chUuid = String(ch.uuid).toLowerCase();
+            for (const ch of await svc.getCharacteristics()) {
               const props = [];
               if (ch.properties.read) props.push('read');
               if (ch.properties.write) props.push('write');
               if (ch.properties.writeWithoutResponse) props.push('writeNoResp');
               if (ch.properties.notify) props.push('notify');
-              if (ch.properties.indicate) props.push('indicate');
-
-              let hexVal = '';
-              let textVal = '';
+              let text = '', hex = '';
               if (ch.properties.read) {
-                try {
-                  const dv = await ch.readValue();
-                  hexVal = bytesToHex(dv);
-                  textVal = (chUuid === BATTERY_CHAR_UUID && dv.byteLength >= 1)
-                    ? `${dv.getUint8(0)} %`
-                    : bytesToText(dv);
-                } catch (_) {
-                  textVal = '(Lesen blockiert)';
-                }
+                try { const dv = await ch.readValue(); hex = bytesToHex(dv); text = bytesToText(dv); } catch (_) {}
               }
-              svcObj.characteristics.push({
-                uuid: chUuid,
-                label: GATT_CHAR_NAMES[chUuid] || 'Characteristic',
-                properties: props,
-                hex: hexVal,
-                text: textVal,
-              });
+              chars.push({ uuid: String(ch.uuid).toLowerCase(), props, text, hex });
             }
-          } catch (e) {
-            svcObj.error = e.message || 'Characteristics nicht lesbar';
-          }
-          parsedServices.push(svcObj);
+          } catch (_) {}
+          parsed.push({ uuid: u, isCustom, chars });
         }
-
-        renderGattResult({
-          deviceName: device.name || 'Unbekanntes BLE-Gerät',
-          deviceId: device.id || '–',
-          services: parsedServices,
-        });
+        renderGattResult(device.name || 'BLE-Sensor', device.id, parsed);
       } catch (err) {
-        if (err && err.name === 'NotFoundError') {
-          setGattStatus('Scan abgebrochen (kein Gerät ausgewählt).');
-        } else {
-          setGattStatus(`Fehler: ${escapeHtml(err?.message || String(err))}`, 'error');
-        }
-      } finally {
-        if (scanBtn) scanBtn.disabled = false;
-        updateGattDisconnectButton();
+        if (err && err.name !== 'NotFoundError') setGattStatus(`Fehler: ${escapeHtml(err.message || err)}`, 'error');
       }
     }
 
     function runDemoGatt() {
-      renderGattResult({
-        deviceName: 'Sportstech sPulse (Demo)',
-        deviceId: 'demo-spulse-06261847',
-        services: [
-          {
-            uuid: HR_SERVICE_UUID,
-            label: 'Heart Rate Service (0x180D)',
-            isCustom: false,
-            characteristics: [
-              { uuid: HR_CHAR_UUID, label: 'Heart Rate Measurement', properties: ['notify'], hex: '', text: '' },
-            ],
-          },
-          {
-            uuid: BATTERY_SERVICE_UUID,
-            label: 'Battery Service (0x180F)',
-            isCustom: false,
-            characteristics: [
-              { uuid: BATTERY_CHAR_UUID, label: 'Battery Level', properties: ['read', 'notify'], hex: '64', text: '100 %' },
-            ],
-          },
-          {
-            uuid: CHILEAF_CUSTOM_UUID,
-            label: 'Chileaf / Sportstech sPulse Custom Service',
-            isCustom: true,
-            characteristics: [
-              { uuid: CHILEAF_TX_UUID, label: 'Chileaf TX (Notify)', properties: ['notify'], hex: '', text: '' },
-              { uuid: CHILEAF_RX_UUID, label: 'Chileaf RX (Write)', properties: ['write', 'writeNoResp'], hex: '', text: '' },
-            ],
-          },
-        ],
-      });
+      renderGattResult('sPulse06261847 (Demo)', 'demo-06261847', [
+        { uuid: HR_SERVICE_UUID, isCustom: false, chars: [{ uuid: HR_CHAR_UUID, props: ['notify'], text: '', hex: '' }] },
+        { uuid: CHILEAF_CUSTOM_UUID, isCustom: true, chars: [{ uuid: CHILEAF_TX_UUID, props: ['notify'], text: '', hex: '' }, { uuid: CHILEAF_RX_UUID, props: ['write', 'writeNoResp'], text: '', hex: '' }] },
+      ]);
     }
 
-    function renderGattResult(result) {
-      const resultsEl = document.getElementById('gattResults');
-      const copyBtn = document.getElementById('gattCopyBtn');
-      const customCount = result.services.filter((s) => s.isCustom).length;
-
-      setGattStatus(
-        `<div><strong>${escapeHtml(result.deviceName)}</strong> · ID: <span class="tabular">${escapeHtml(shortDeviceId(result.deviceId))}</span></div>
-         <div style="margin-top:4px;">🟢 Verbunden · <strong>${result.services.length} Dienste</strong> (${customCount} Custom)</div>`,
-        'ok'
-      );
-
-      resultsEl.innerHTML = result.services.map((s) => {
-        const charsHtml = (s.characteristics || []).map((c) => `
-          <div class="gatt-char-row">
-            <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-              <strong>${escapeHtml(c.label)}</strong>
-              <span class="pill">${escapeHtml((c.properties || []).join(', ') || '–')}</span>
-            </div>
-            <div class="gatt-uuid">${escapeHtml(c.uuid)}</div>
-            ${(c.text || c.hex) ? `<div style="margin-top:4px;">${c.text ? `Text: <strong>${escapeHtml(c.text)}</strong>` : ''}${c.text && c.hex ? ' · ' : ''}${c.hex ? `Hex: <code>${escapeHtml(c.hex)}</code>` : ''}</div>` : ''}
-          </div>
-        `).join('');
-
-        return `
-          <div class="gatt-service-card ${s.isCustom ? 'custom' : ''}">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-              <strong>${escapeHtml(s.label)}</strong>
-              ${s.isCustom ? '<span class="pill" style="background:var(--warning); color:#020617;">CUSTOM</span>' : '<span class="pill">STANDARD</span>'}
-            </div>
-            <div class="gatt-uuid">${escapeHtml(s.uuid)}</div>
-            ${s.error ? `<div style="color:var(--danger); font-size:0.78rem; margin-top:4px;">${escapeHtml(s.error)}</div>` : charsHtml}
-          </div>
-        `;
-      }).join('');
-
-      const lines = [
-        '=== TrackPulse Coach BLE GATT-Diagnose ===',
-        `Gerät: ${result.deviceName}`,
-        `ID: ${result.deviceId}`,
-        `Zeitpunkt: ${new Date().toLocaleString('de-DE')}`,
-        `Dienste gesamt: ${result.services.length} (Custom: ${customCount})`,
-        '',
-      ];
-      for (const s of result.services) {
-        lines.push(`[${s.isCustom ? 'CUSTOM' : 'STANDARD'}] ${s.label} (${s.uuid})`);
-        for (const c of (s.characteristics || [])) {
-          let line = `  - ${c.label} (${c.uuid}) [${(c.properties || []).join(', ')}]`;
-          if (c.text) line += ` | Text: "${c.text}"`;
-          if (c.hex) line += ` | Hex: ${c.hex}`;
-          lines.push(line);
-        }
-      }
-      state.lastGattReport = lines.join('\n');
-      if (copyBtn) copyBtn.disabled = false;
+    function renderGattResult(name, id, services) {
+      setGattStatus(`<strong>${escapeHtml(name)}</strong> (${escapeHtml(shortDeviceId(id))}) · ${services.length} Dienste`, 'ok');
+      document.getElementById('gattResults').innerHTML = services.map((s) => `
+        <div class="gatt-service-card ${s.isCustom ? 'custom' : ''}">
+          <div><strong>${s.isCustom ? 'CUSTOM' : 'STANDARD'}</strong> <span class="gatt-uuid">${escapeHtml(s.uuid)}</span></div>
+          ${s.chars.map((c) => `<div style="font-size:0.75rem; margin-top:4px;">• <span class="gatt-uuid">${escapeHtml(c.uuid)}</span> [${c.props.join(', ')}] ${c.text ? '· ' + escapeHtml(c.text) : ''}</div>`).join('')}
+        </div>
+      `).join('');
+      state.lastGattReport = `=== TrackPulse Coach GATT-Diagnose ===\nGerät: ${name}\nID: ${id}\n`
+        + services.map((s) => `[${s.isCustom ? 'CUSTOM' : 'STD'}] ${s.uuid}\n` + s.chars.map((c) => `  - ${c.uuid} [${c.props.join(', ')}] ${c.hex}`).join('\n')).join('\n');
+      document.getElementById('gattCopyBtn').disabled = false;
     }
 
     function copyGattReport() {
       const parts = [];
       if (state.lastGattReport) parts.push(state.lastGattReport);
-      if (state.cl831Logs.length > 0) {
-        parts.push('=== CL831 Speicher-Test Log (Chileaf aae28f00) ===\n' + state.cl831Logs.join('\n'));
-      }
-      const fullReport = parts.join('\n\n');
-      if (!fullReport) return;
-
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = fullReport;
-        ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        ta.setSelectionRange(0, ta.value.length);
-        const ok = document.execCommand('copy');
-        document.body.removeChild(ta);
-        if (ok) {
-          showToast('Diagnose-Bericht kopiert!', 'success');
-          return;
-        }
-      } catch (_) {}
-
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(fullReport)
-          .then(() => showToast('Diagnose-Bericht kopiert!', 'success'))
-          .catch(() => showToast('Kopieren fehlgeschlagen.', 'danger'));
-      } else {
-        showToast('Kopieren fehlgeschlagen.', 'danger');
-      }
+      if (state.cl831Logs.length) parts.push('=== CL831 Log ===\n' + state.cl831Logs.join('\n'));
+      if (parts.length) copyTextToClipboard(parts.join('\n\n'), 'Diagnose-Bericht kopiert!');
     }
 
-    /* ==========================================================================
-       11. EXPERIMENTELLER CL831 SPEICHER-TEST & LOG-IMPORT (0x21 / 0x22)
-       ========================================================================== */
-    function cl831AppendLog(message) {
+    function cl831AppendLog(msg) {
       const ts = new Date().toLocaleTimeString('de-DE', { hour12: false });
-      state.cl831Logs.push(`[${ts}] ${message}`);
-      const logEl = document.getElementById('cl831Log');
-      if (logEl) {
-        logEl.textContent = state.cl831Logs.join('\n');
-        logEl.scrollTop = logEl.scrollHeight;
-      }
-      const copyBtn = document.getElementById('gattCopyBtn');
-      if (copyBtn) copyBtn.disabled = false;
+      state.cl831Logs.push(`[${ts}] ${msg}`);
+      const el = document.getElementById('cl831Log');
+      if (el) { el.textContent = state.cl831Logs.join('\n'); el.scrollTop = el.scrollHeight; }
+      document.getElementById('gattCopyBtn').disabled = false;
     }
 
     function clearCl831Log() {
-      state.cl831Logs = [];
-      state.cl831RxCount = 0;
-      state.cl831Filtered0x15Count = 0;
-      state.cl831FoundTimestamps.clear();
-      const logEl = document.getElementById('cl831Log');
-      if (logEl) logEl.textContent = 'Log geleert.';
-      updateCl831FilteredBadge();
+      state.cl831Logs = []; state.cl831RxCount = 0; state.cl831Filtered0x15Count = 0; state.cl831FoundTimestamps.clear();
+      document.getElementById('cl831Log').textContent = 'Log geleert.';
+      document.getElementById('cl831FilteredBadge').textContent = '0x15 gefiltert: 0';
       renderCl831FoundSessions();
-      const copyBtn = document.getElementById('gattCopyBtn');
-      if (copyBtn && !state.lastGattReport) copyBtn.disabled = true;
     }
 
-    function toggleCl831Filter0x15(checked) {
-      state.cl831Filter0x15 = !!checked;
-    }
+    function toggleCl831Filter0x15(checked) { state.cl831Filter0x15 = !!checked; }
 
-    function updateCl831FilteredBadge() {
-      const el = document.getElementById('cl831FilteredBadge');
-      if (el) el.textContent = `0x15 gefiltert: ${state.cl831Filtered0x15Count}`;
-    }
-
-    function isCl831SessionImported(unixTs, deviceId) {
-      return state.history.some(
-        (h) => h.source === 'cl831' && Number(h.cl831Timestamp) === Number(unixTs) && (!deviceId || h.deviceId === deviceId)
-      );
+    function isCl831Imported(ts, devId) {
+      return state.history.some((h) => h.source === 'cl831' && Number(h.cl831Timestamp) === Number(ts) && (!devId || h.deviceId === devId));
     }
 
     function renderCl831FoundSessions() {
       const wrap = document.getElementById('cl831FoundSessions');
-      const batchControls = document.getElementById('cl831BatchControls');
-      const batchBtn = document.getElementById('cl831BatchImportBtn');
-      if (!wrap) return;
-
-      if (state.cl831FoundTimestamps.size === 0) {
-        wrap.classList.add('hidden');
-        if (batchControls) batchControls.classList.add('hidden');
-        wrap.innerHTML = '';
-        return;
-      }
-
+      const ctrl = document.getElementById('cl831BatchControls');
+      const btn = document.getElementById('cl831BatchImportBtn');
+      if (state.cl831FoundTimestamps.size === 0) { wrap.classList.add('hidden'); ctrl.classList.add('hidden'); wrap.innerHTML = ''; return; }
       const devId = state.gattDiagDevice ? state.gattDiagDevice.id : '';
       const items = Array.from(state.cl831FoundTimestamps.entries()).sort((a, b) => b[0] - a[0]);
-      const newCount = items.filter(([ts]) => !isCl831SessionImported(ts, devId)).length;
-
-      wrap.classList.remove('hidden');
-      if (batchControls) batchControls.classList.remove('hidden');
-      if (batchBtn) {
-        batchBtn.disabled = state.cl831BatchRunning || newCount === 0;
-        batchBtn.textContent = newCount > 0
-          ? `📥 Alle neuen Einheiten importieren (${newCount})`
-          : `✅ Alle ${items.length} Einheiten bereits importiert`;
-      }
-
-      wrap.innerHTML = items.map(([unixTs, label]) => {
-        const imported = isCl831SessionImported(unixTs, devId);
+      const newCount = items.filter(([t]) => !isCl831Imported(t, devId)).length;
+      wrap.classList.remove('hidden'); ctrl.classList.remove('hidden');
+      btn.disabled = state.cl831BatchRunning || newCount === 0;
+      btn.textContent = newCount > 0 ? `📥 Alle neuen Einheiten importieren (${newCount})` : `✅ Alle ${items.length} Einheiten importiert`;
+      wrap.innerHTML = items.map(([ts, lbl]) => {
+        const imp = isCl831Imported(ts, devId);
         return `
-          <div class="cl831-session-row ${imported ? 'imported' : ''}">
-            <div>
-              <strong class="tabular">${escapeHtml(label)}</strong>
-              ${imported ? '<span class="pill" style="margin-left:6px; background:var(--success-dark); color:#ffffff;">✅ Importiert</span>' : ''}
-            </div>
-            <button type="button" class="btn btn-sm ${imported ? 'btn-outline' : 'btn-success'}" ${state.cl831BatchRunning ? 'disabled' : ''} onclick="fetchAndImportCl831Session(${unixTs})">
-              📥 Einheit ${escapeHtml(label)} abrufen &amp; importieren (0x22)
-            </button>
-          </div>
-        `;
+          <div class="cl831-session-row ${imp ? 'imported' : ''}">
+            <div><strong class="tabular">${escapeHtml(lbl)}</strong> ${imp ? '<span class="pill" style="background:var(--success-dark); color:#fff;">✅ Importiert</span>' : ''}</div>
+            <button type="button" class="btn btn-sm ${imp ? 'btn-outline' : 'btn-success'}" ${state.cl831BatchRunning ? 'disabled' : ''} onclick="fetchAndImportCl831Session(${ts})">📥 Abrufen &amp; Importieren (0x22)</button>
+          </div>`;
       }).join('');
     }
 
-    function handleCl831Notification(shortName, dataView) {
-      const bytes = new Uint8Array(dataView.buffer, dataView.byteOffset, dataView.byteLength);
+    function handleCl831Notification(name, dv) {
+      const bytes = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
       const isFrame = bytes.length >= 4 && bytes[0] === 0xFF;
       const cmd = isFrame ? bytes[2] : null;
-
       if (cmd === 0x15 && state.cl831Filter0x15) {
         state.cl831Filtered0x15Count++;
-        updateCl831FilteredBadge();
+        document.getElementById('cl831FilteredBadge').textContent = `0x15 gefiltert: ${state.cl831Filtered0x15Count}`;
         return;
       }
-
       state.cl831RxCount++;
-      const hex = bytesToHex(dataView);
       let info = '';
-
       if (isFrame) {
-        const len = bytes[1];
-        const cmdHex = '0x' + cmd.toString(16).padStart(2, '0').toUpperCase();
-        info = ` | Frame len=${len} cmd=${cmdHex}`;
-
-        let isEndMarker = false;
+        info = ` | cmd=0x${cmd.toString(16).padStart(2, '0').toUpperCase()}`;
+        let isEnd = false;
         for (let i = 3; i <= bytes.length - 4; i++) {
-          if (bytes[i] === 0xFF && bytes[i + 1] === 0xFF && bytes[i + 2] === 0xFF && bytes[i + 3] === 0xFF) {
-            isEndMarker = true;
-            info += ' [END-MARKER]';
-            break;
-          }
+          if (bytes[i] === 0xFF && bytes[i + 1] === 0xFF && bytes[i + 2] === 0xFF && bytes[i + 3] === 0xFF) { isEnd = true; info += ' [END]'; break; }
         }
-
         if (cmd === 0x21 || cmd === 0x24) {
-          const MIN_TS = 1577836800; // 2020-01-01
-          const MAX_TS = 2082758400; // 2036-01-01
-          const foundInPacket = [];
           for (let i = 3; i <= bytes.length - 5; i++) {
             const val = ((bytes[i] << 24) >>> 0) + (bytes[i + 1] << 16) + (bytes[i + 2] << 8) + bytes[i + 3];
-            if (val === 0xFFFFFFFF) continue;
-            if (val >= MIN_TS && val <= MAX_TS) {
-              const dtStr = new Date(val * 1000).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
+            if (val !== 0xFFFFFFFF && val >= 1577836800 && val <= 2082758400) {
               if (!state.cl831FoundTimestamps.has(val)) {
-                state.cl831FoundTimestamps.set(val, dtStr);
+                state.cl831FoundTimestamps.set(val, new Date(val * 1000).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }));
                 renderCl831FoundSessions();
               }
-              foundInPacket.push(dtStr);
               i += 3;
             }
           }
-          if (foundInPacket.length > 0) {
-            info += ` | Gefundene Zeiten: ${foundInPacket.join(', ')}`;
-          }
         }
-
-        if (cmd === 0x22) {
-          const fetchCtx = state.cl831ActiveFetch;
-          if (isEndMarker) {
-            if (fetchCtx) fetchCtx.finish();
-          } else if (bytes.length > 4) {
-            let startIdx = 3;
+        if (cmd === 0x22 && state.cl831ActiveFetch) {
+          if (isEnd) state.cl831ActiveFetch.finish();
+          else if (bytes.length > 4) {
+            let start = 3;
             if (bytes.length >= 8) {
               const maybeTs = ((bytes[3] << 24) >>> 0) + (bytes[4] << 16) + (bytes[5] << 8) + bytes[6];
-              if (maybeTs >= 1577836800 && maybeTs <= 2082758400) {
-                startIdx = 7;
-              }
+              if (maybeTs >= 1577836800 && maybeTs <= 2082758400) start = 7;
             }
-            const bpmValues = [];
-            for (let i = startIdx; i < bytes.length - 1; i++) {
-              const b = bytes[i];
-              if (b >= 30 && b <= 240) bpmValues.push(b);
+            for (let i = start; i < bytes.length - 1; i++) {
+              if (bytes[i] >= 30 && bytes[i] <= 240) state.cl831ActiveFetch.samples.push(bytes[i]);
             }
-            if (bpmValues.length > 0) {
-              info += ` | +${bpmValues.length} BPM-Werte`;
-              if (fetchCtx) {
-                fetchCtx.samples.push(...bpmValues);
-                fetchCtx.resetTimeout();
-              }
-            } else if (fetchCtx) {
-              fetchCtx.resetTimeout();
-            }
+            state.cl831ActiveFetch.resetTimeout();
           }
         }
       }
-
-      cl831AppendLog(`RX (${shortName}): ${hex}${info}`);
+      cl831AppendLog(`RX (${name}): ${bytesToHex(dv)}${info}`);
     }
 
     async function ensureCl831Connection() {
-      if (!('bluetooth' in navigator)) {
-        throw new Error('Web Bluetooth wird nicht unterstützt.');
-      }
-
-      let device = state.gattDiagDevice;
-      let server = state.gattDiagServer;
-
-      if (!device || !device.gatt || !device.gatt.connected) {
-        cl831AppendLog('Kein Gerät im Diagnose-Modal verbunden – öffne BLE-Auswahldialog…');
-        device = await navigator.bluetooth.requestDevice({
-          filters: [
-            { services: ['heart_rate'] },
-            { namePrefix: 'sPulse' },
-            { namePrefix: 'CL831' },
-            { namePrefix: 'CL839' },
-          ],
+      if (!('bluetooth' in navigator)) throw new Error('Web Bluetooth nicht unterstützt.');
+      let dev = state.gattDiagDevice, srv = state.gattDiagServer;
+      if (!dev || !dev.gatt || !dev.gatt.connected) {
+        dev = await navigator.bluetooth.requestDevice({
+          filters: [{ services: ['heart_rate'] }, { namePrefix: 'sPulse' }, { namePrefix: 'CL831' }],
           optionalServices: [HR_SERVICE_UUID, BATTERY_SERVICE_UUID, DEVICE_INFO_UUID, CHILEAF_CUSTOM_UUID],
         });
-        server = await device.gatt.connect();
-        state.gattDiagDevice = device;
-        state.gattDiagServer = server;
-        state.cl831RxChar = null;
-        state.cl831SubscribedDeviceId = null;
+        srv = await dev.gatt.connect();
+        state.gattDiagDevice = dev; state.gattDiagServer = srv; state.cl831SubscribedDeviceId = null;
         updateGattDisconnectButton();
-
-        device.addEventListener('gattserverdisconnected', () => {
-          state.gattDiagServer = null;
-          state.cl831RxChar = null;
-          state.cl831SubscribedDeviceId = null;
-          updateGattDisconnectButton();
-        });
-        cl831AppendLog(`Verbunden mit ${device.name || 'BLE-Sensor'} (${shortDeviceId(device.id)}).`);
+        dev.addEventListener('gattserverdisconnected', () => { state.gattDiagServer = null; state.cl831SubscribedDeviceId = null; updateGattDisconnectButton(); });
       }
-
-      const svc = await server.getPrimaryService(CHILEAF_CUSTOM_UUID);
+      const svc = await srv.getPrimaryService(CHILEAF_CUSTOM_UUID);
       const rxChar = await svc.getCharacteristic(CHILEAF_RX_UUID);
-      state.cl831RxChar = rxChar;
-
-      if (state.cl831SubscribedDeviceId !== device.id) {
-        const notifyTargets = [
-          { uuid: CHILEAF_TX_UUID, name: 'aae28f01' },
-          { uuid: CHILEAF_ALT1_UUID, name: 'aae21541' },
-          { uuid: CHILEAF_ALT2_UUID, name: 'aae21542' },
-        ];
-        for (const t of notifyTargets) {
+      if (state.cl831SubscribedDeviceId !== dev.id) {
+        for (const [uuid, label] of [[CHILEAF_TX_UUID, 'aae28f01'], [CHILEAF_ALT1_UUID, 'aae21541'], [CHILEAF_ALT2_UUID, 'aae21542']]) {
           try {
-            const ch = await svc.getCharacteristic(t.uuid);
+            const ch = await svc.getCharacteristic(uuid);
             await ch.startNotifications();
-            ch.addEventListener('characteristicvaluechanged', (ev) => {
-              handleCl831Notification(t.name, ev.target.value);
-            });
-            cl831AppendLog(`Notify aktiviert auf ${t.name}.`);
+            ch.addEventListener('characteristicvaluechanged', (ev) => handleCl831Notification(label, ev.target.value));
           } catch (_) {}
         }
-        state.cl831SubscribedDeviceId = device.id;
+        state.cl831SubscribedDeviceId = dev.id;
       }
-
       return rxChar;
     }
 
-    async function cl831WriteFrame(rxChar, frame, label) {
-      cl831AppendLog(`TX (aae28f02) [${label}]: ${bytesToHex(frame)}`);
-      if (rxChar.properties.writeWithoutResponse) {
-        await rxChar.writeValueWithoutResponse(frame);
-      } else {
-        await rxChar.writeValue(frame);
-      }
+    async function cl831Write(rxChar, frame, label) {
+      cl831AppendLog(`TX [${label}]: ${bytesToHex(frame)}`);
+      if (rxChar.properties.writeWithoutResponse) await rxChar.writeValueWithoutResponse(frame);
+      else await rxChar.writeValue(frame);
     }
 
     async function runCl831MemoryTest() {
-      const btn = document.getElementById('cl831TestBtn');
       try {
-        if (btn) btn.disabled = true;
-        cl831AppendLog('--- Starte CL831 Speicher-Test (Read-Only) ---');
-        const rxChar = await ensureCl831Connection();
-        const startRxCount = state.cl831RxCount;
-
-        await cl831WriteFrame(rxChar, chileafBuildFrame(0x21, [0x00]), 'HR-Historie Liste 0x21');
-        await new Promise((r) => setTimeout(r, 700));
-
-        await cl831WriteFrame(rxChar, chileafBuildFrame(0x16, [0x00]), 'Sport-/7-Tage-Historie 0x16');
-        await new Promise((r) => setTimeout(r, 700));
-
-        await cl831WriteFrame(rxChar, chileafBuildFrame(0x24, [0x00]), 'RR/HRV-Historie Liste 0x24');
-        cl831AppendLog('Warte 2,5 Sekunden auf Antworten vom Sensor…');
-        await new Promise((r) => setTimeout(r, 2500));
-
-        const received = state.cl831RxCount - startRxCount;
-        cl831AppendLog(`✅ Zusammenfassung: ${received} relevante Paket(e) empfangen, ${state.cl831FoundTimestamps.size} gespeicherte Zeitstempel gefunden.`);
+        cl831AppendLog('--- Starte CL831 Speicher-Test ---');
+        const rx = await ensureCl831Connection();
+        await cl831Write(rx, chileafBuildFrame(0x21, [0x00]), 'HR-Liste 0x21');
+        await new Promise((r) => setTimeout(r, 650));
+        await cl831Write(rx, chileafBuildFrame(0x16, [0x00]), '7-Tage 0x16');
+        await new Promise((r) => setTimeout(r, 650));
+        await cl831Write(rx, chileafBuildFrame(0x24, [0x00]), 'RR/HRV 0x24');
+        await new Promise((r) => setTimeout(r, 2000));
+        cl831AppendLog(`✅ Fertig: ${state.cl831FoundTimestamps.size} Zeitstempel gefunden.`);
       } catch (err) {
-        if (err && err.name !== 'NotFoundError') {
-          cl831AppendLog(`❌ Fehler: ${err.message || err}`);
-        }
-      } finally {
-        if (btn) btn.disabled = false;
+        if (err && err.name !== 'NotFoundError') cl831AppendLog(`❌ Fehler: ${err.message || err}`);
       }
     }
 
-    function saveImportedCl831Session(unixTs, samples) {
-      const device = state.gattDiagDevice;
-      const deviceId = device ? device.id : '';
-      const deviceName = (device && device.name) ? device.name : 'Sportstech sPulse';
-      const matchedProfile = state.profiles.find((p) => p.deviceId && p.deviceId === deviceId);
-      const athleteName = matchedProfile ? matchedProfile.name : deviceName;
-
-      const sum = samples.reduce((acc, v) => acc + v, 0);
-      const avgHr = Math.round(sum / samples.length);
-      const maxHr = Math.max(...samples);
-      const minHr = Math.min(...samples);
-      const durationMs = samples.length * 1000;
-      const isoDate = new Date(unixTs * 1000).toISOString();
-
-      state.history = state.history.filter(
-        (h) => !(h.source === 'cl831' && Number(h.cl831Timestamp) === Number(unixTs) && h.deviceId === deviceId)
-      );
-
-      const entry = {
-        id: `cl831_${unixTs}_${Date.now()}`,
-        source: 'cl831',
-        sensorName: deviceName,
-        cl831Timestamp: unixTs,
-        deviceId,
-        deviceName,
-        dateIso: isoDate,
-        title: `CL831 Einheit (${athleteName})`,
-        avgHr,
-        maxHr,
-        minHr,
-        durationMs,
-        hrSamples: samples,
-        notes: '',
-      };
-
-      state.history.unshift(entry);
-      state.history.sort((a, b) => new Date(b.dateIso).getTime() - new Date(a.dateIso).getTime());
-      saveHistory();
-      renderHistoryView();
-      renderCl831FoundSessions();
-      return entry;
-    }
-
-    function fetchCl831SessionSamples(unixTs) {
+    function fetchCl831Samples(ts) {
       return new Promise(async (resolve, reject) => {
         try {
-          const rxChar = await ensureCl831Connection();
+          const rx = await ensureCl831Connection();
           const samples = [];
-          let finished = false;
-          let timerId = null;
-
-          const finish = () => {
-            if (finished) return;
-            finished = true;
-            if (timerId) clearTimeout(timerId);
-            state.cl831ActiveFetch = null;
-            resolve(samples);
-          };
-
-          const resetTimeout = () => {
-            if (timerId) clearTimeout(timerId);
-            timerId = setTimeout(finish, 2500);
-          };
-
-          state.cl831ActiveFetch = { unixTs, samples, finish, resetTimeout };
+          let done = false, timer = null;
+          const finish = () => { if (done) return; done = true; clearTimeout(timer); state.cl831ActiveFetch = null; resolve(samples); };
+          const resetTimeout = () => { clearTimeout(timer); timer = setTimeout(finish, 2400); };
+          state.cl831ActiveFetch = { samples, finish, resetTimeout };
           resetTimeout();
-
-          const t3 = (unixTs >>> 24) & 0xFF;
-          const t2 = (unixTs >>> 16) & 0xFF;
-          const t1 = (unixTs >>> 8) & 0xFF;
-          const t0 = unixTs & 0xFF;
-          const frame = chileafBuildFrame(0x22, [0x01, t3, t2, t1, t0]);
-          await cl831WriteFrame(rxChar, frame, `Einheit abrufen 0x22 (${unixTs})`);
-        } catch (err) {
-          state.cl831ActiveFetch = null;
-          reject(err);
-        }
+          const frame = chileafBuildFrame(0x22, [0x01, (ts >>> 24) & 0xFF, (ts >>> 16) & 0xFF, (ts >>> 8) & 0xFF, ts & 0xFF]);
+          await cl831Write(rx, frame, `Abruf 0x22 (${ts})`);
+        } catch (err) { state.cl831ActiveFetch = null; reject(err); }
       });
     }
 
-    async function fetchAndImportCl831Session(unixTs, silentToast = false) {
+    async function fetchAndImportCl831Session(ts, silent = false) {
       try {
-        const samples = await fetchCl831SessionSamples(unixTs);
-        if (samples.length === 0) {
-          cl831AppendLog(`ℹ️ Einheit ${unixTs}: Keine gültigen BPM-Werte empfangen.`);
-          if (!silentToast) showToast('Keine gültigen BPM-Werte empfangen.', 'warning');
-          return null;
-        }
-        const entry = saveImportedCl831Session(unixTs, samples);
-        cl831AppendLog(`✅ Importiert: ${entry.hrSamples.length} Werte, Ø ${entry.avgHr} bpm, Max ${entry.maxHr} bpm, Min ${entry.minHr} bpm.`);
-        if (!silentToast) {
-          showToast(`✅ Einheit importiert (${entry.hrSamples.length} Werte, Ø ${entry.avgHr} bpm)`, 'success');
-        }
-        return entry;
+        const samples = await fetchCl831Samples(ts);
+        if (!samples.length) { if (!silent) showToast('Keine BPM-Werte empfangen.', 'warning'); return null; }
+        const dev = state.gattDiagDevice;
+        const devId = dev ? dev.id : '';
+        const devName = (dev && dev.name) ? dev.name : 'Sportstech sPulse';
+        const avgHr = Math.round(samples.reduce((a, b) => a + b, 0) / samples.length);
+        const maxHr = Math.max(...samples), minHr = Math.min(...samples);
+        state.history = state.history.filter((h) => !(h.source === 'cl831' && Number(h.cl831Timestamp) === Number(ts) && h.deviceId === devId));
+        state.history.unshift({
+          id: `cl831_${ts}_${Date.now()}`, source: 'cl831', sensorName: devName, deviceId: devId,
+          cl831Timestamp: ts, dateIso: new Date(ts * 1000).toISOString(), title: `CL831 Einheit (${devName})`,
+          durationMs: samples.length * 1000, totalDist: null, avgHr, maxHr, minHr, hrSamples: samples, notes: '',
+        });
+        state.history.sort((a, b) => new Date(b.dateIso) - new Date(a.dateIso));
+        saveHistory(); renderHistoryView(); renderCl831FoundSessions();
+        if (!silent) showToast(`✅ Importiert (${samples.length} Werte, Ø ${avgHr} bpm)`, 'success');
+        return true;
       } catch (err) {
-        cl831AppendLog(`❌ Fehler beim Import (${unixTs}): ${err.message || err}`);
-        if (!silentToast) showToast(`Fehler beim Abrufen: ${err.message || err}`, 'danger');
+        if (!silent) showToast(`Fehler: ${err.message || err}`, 'danger');
         return null;
       }
     }
 
-    function cancelCl831BatchImport() {
-      state.cl831BatchCancel = true;
-      cl831AppendLog('⏹ Batch-Import wird nach der aktuellen Einheit abgebrochen…');
-    }
+    function cancelCl831BatchImport() { state.cl831BatchCancel = true; }
 
     async function runCl831BatchImport() {
       if (state.cl831BatchRunning) return;
       const devId = state.gattDiagDevice ? state.gattDiagDevice.id : '';
-      const queue = Array.from(state.cl831FoundTimestamps.keys())
-        .sort((a, b) => b - a)
-        .filter((ts) => !isCl831SessionImported(ts, devId));
-
-      if (queue.length === 0) {
-        showToast('Alle gefundenen Einheiten wurden bereits importiert.', 'info');
-        return;
-      }
-
-      state.cl831BatchRunning = true;
-      state.cl831BatchCancel = false;
-      const progressWrap = document.getElementById('cl831BatchProgress');
-      const statusText = document.getElementById('cl831BatchStatusText');
-      const pctText = document.getElementById('cl831BatchPctText');
-      const fillEl = document.getElementById('cl831BatchProgressFill');
-      const cancelBtn = document.getElementById('cl831BatchCancelBtn');
-
-      if (progressWrap) progressWrap.classList.remove('hidden');
-      if (cancelBtn) cancelBtn.classList.remove('hidden');
+      const queue = Array.from(state.cl831FoundTimestamps.keys()).sort((a, b) => b - a).filter((t) => !isCl831Imported(t, devId));
+      if (!queue.length) return;
+      state.cl831BatchRunning = true; state.cl831BatchCancel = false;
+      document.getElementById('cl831BatchProgress').classList.remove('hidden');
+      document.getElementById('cl831BatchCancelBtn').classList.remove('hidden');
       renderCl831FoundSessions();
-
-      let importedCount = 0;
+      let ok = 0;
       for (let i = 0; i < queue.length; i++) {
         if (state.cl831BatchCancel) break;
-        const ts = queue[i];
         const pct = Math.round((i / queue.length) * 100);
-        if (statusText) statusText.textContent = `Importiere ${i + 1} von ${queue.length}…`;
-        if (pctText) pctText.textContent = `${pct}%`;
-        if (fillEl) fillEl.style.width = `${pct}%`;
-
-        const entry = await fetchAndImportCl831Session(ts, true);
-        if (entry) importedCount++;
+        document.getElementById('cl831BatchStatusText').textContent = `Importiere ${i + 1} von ${queue.length}…`;
+        document.getElementById('cl831BatchPctText').textContent = `${pct}%`;
+        document.getElementById('cl831BatchProgressFill').style.width = `${pct}%`;
+        if (await fetchAndImportCl831Session(queue[i], true)) ok++;
       }
-
-      const finalPct = state.cl831BatchCancel ? Math.round((importedCount / queue.length) * 100) : 100;
-      if (pctText) pctText.textContent = `${finalPct}%`;
-      if (fillEl) fillEl.style.width = `${finalPct}%`;
-      if (statusText) {
-        statusText.textContent = state.cl831BatchCancel
-          ? `Abgebrochen (${importedCount} importiert)`
-          : `Fertig: ${importedCount} von ${queue.length} Einheiten importiert`;
-      }
-
+      document.getElementById('cl831BatchPctText').textContent = '100%';
+      document.getElementById('cl831BatchProgressFill').style.width = '100%';
+      document.getElementById('cl831BatchStatusText').textContent = `Fertig: ${ok} von ${queue.length} importiert`;
       state.cl831BatchRunning = false;
-      if (cancelBtn) cancelBtn.classList.add('hidden');
+      document.getElementById('cl831BatchCancelBtn').classList.add('hidden');
       renderCl831FoundSessions();
-      showToast(
-        state.cl831BatchCancel
-          ? `Batch-Import abgebrochen (${importedCount} importiert).`
-          : `✅ Batch-Import abgeschlossen: ${importedCount} Einheiten importiert.`,
-        importedCount > 0 ? 'success' : 'info'
-      );
+      showToast(`Batch-Import: ${ok} Einheiten importiert.`, 'success');
     }
 
     async function setCl831UtcTime() {
-      const btn = document.getElementById('cl831TimeBtn');
       try {
-        if (btn) btn.disabled = true;
-        const rxChar = await ensureCl831Connection();
-        const unixTs = Math.floor(Date.now() / 1000);
-        const t3 = (unixTs >>> 24) & 0xFF;
-        const t2 = (unixTs >>> 16) & 0xFF;
-        const t1 = (unixTs >>> 8) & 0xFF;
-        const t0 = unixTs & 0xFF;
-        const frame = chileafBuildFrame(0x08, [t3, t2, t1, t0]);
-        await cl831WriteFrame(rxChar, frame, `UTC-Zeit setzen 0x08 (${new Date(unixTs * 1000).toLocaleString('de-DE')})`);
+        const rx = await ensureCl831Connection();
+        const ts = Math.floor(Date.now() / 1000);
+        await cl831Write(rx, chileafBuildFrame(0x08, [(ts >>> 24) & 0xFF, (ts >>> 16) & 0xFF, (ts >>> 8) & 0xFF, ts & 0xFF]), 'UTC 0x08');
         showToast('UTC-Uhrzeit an CL831 gesendet.', 'success');
       } catch (err) {
-        if (err && err.name !== 'NotFoundError') {
-          cl831AppendLog(`❌ Fehler beim Setzen der Uhrzeit: ${err.message || err}`);
-        }
-      } finally {
-        if (btn) btn.disabled = false;
+        if (err && err.name !== 'NotFoundError') showToast(`Fehler: ${err.message || err}`, 'danger');
       }
     }
 
-    /* ==========================================================================
-       12. BESTÄTIGUNGS-MODAL & INITIALISIERUNG
-       ========================================================================== */
+    /* ========================================================================
+       9. BESTÄTIGUNGS-MODAL & INIT
+       ======================================================================== */
     function openConfirmModal(title, message, buttons) {
       document.getElementById('cmTitle').textContent = title;
       document.getElementById('cmMessage').textContent = message;
@@ -2659,18 +1711,13 @@
       wrap.innerHTML = '';
       buttons.forEach((b) => {
         const el = document.createElement('button');
-        el.type = 'button';
-        el.className = `btn btn-sm ${b.cls}`;
-        el.textContent = b.label;
-        el.onclick = b.onClick;
+        el.type = 'button'; el.className = `btn btn-sm ${b.cls}`; el.textContent = b.label; el.onclick = b.onClick;
         wrap.appendChild(el);
       });
       document.getElementById('confirmModal').classList.remove('hidden');
     }
 
-    function closeConfirmModal() {
-      document.getElementById('confirmModal').classList.add('hidden');
-    }
+    function closeConfirmModal() { document.getElementById('confirmModal').classList.add('hidden'); }
 
     function initApp() {
       loadStorage();
