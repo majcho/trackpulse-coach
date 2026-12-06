@@ -594,10 +594,11 @@
           </div>
         </div>
         <div class="btn-grid-3">
-          <button class="btn btn-success" onclick="copyGoogleSheetsTsv()">📋 Für Google Sheets kopieren (TSV)</button>
+          <button class="btn btn-success" id="btnCopySheetsTsv" onclick="copyGoogleSheetsTsv()">📋 Für Google Sheets kopieren (TSV)</button>
           <button class="btn btn-primary" onclick="downloadSensorCsv()">⬇️ Sensor-CSV herunterladen</button>
           <button class="btn" onclick="downloadAllSensorsCsv()">📦 Alle Sensoren als CSV</button>
         </div>
+        <div id="exportFeedbackBox" style="display:none; margin-top:10px; padding:10px 12px; border-radius:10px; border:1px solid var(--border); background:var(--bg-input); font-size:0.84rem;"></div>
       </div>
 
       <!-- History List -->
@@ -2213,24 +2214,91 @@
       return { header: header, rows: rows };
     }
 
+    async function copyTextWithFallback(text) {
+      if (navigator.clipboard && window.isSecureContext) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return { ok: true, method: 'clipboard' };
+        } catch (e) {
+          // Weiter zum Textarea-Fallback
+        }
+      }
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        ta.style.top = '0';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (ok) return { ok: true, method: 'fallback' };
+      } catch (e) {}
+      return { ok: false, method: 'none' };
+    }
+
     async function copyGoogleSheetsTsv() {
       const sensor = document.getElementById('exportSensorSelect')?.value || 'ALL';
       const noHeader = document.getElementById('exportNoHeaderCheck')?.checked;
       const onlyNew = document.getElementById('exportOnlyNewCheck')?.checked;
+      const fbBox = document.getElementById('exportFeedbackBox');
       const data = buildSheetsRowsForSensor(sensor, onlyNew);
 
       if (data.rows.length === 0) {
-        showToast('Keine passenden Einheiten für den Export gefunden.');
+        const allForSensor = buildSheetsRowsForSensor(sensor, false);
+        let msgHtml = '';
+        let toastMsg = '';
+        if (onlyNew && allForSensor.rows.length > 0) {
+          toastMsg = 'Alle ' + allForSensor.rows.length + ' Einheiten sind bereits als "In Sheets" markiert.';
+          msgHtml = '<div style="color:#fbbf24; font-weight:700;">⚠️ 0 neue Einheiten für ' + escapeHtml(sensor === 'ALL' ? 'Alle Sensoren' : sensor) + ' gefunden.</div>' +
+            '<div class="muted" style="margin-top:4px;">Es gibt zwar <b>' + allForSensor.rows.length + '</b> gespeicherte Einheit(en), aber alle sind bereits über den Google-Sheets-Abgleich als vorhanden markiert. Entferne oben das Häkchen bei <b>„Nur neue Einheiten exportieren“</b>, wenn du sie trotzdem kopieren möchtest.</div>';
+        } else {
+          toastMsg = 'Keine Einheiten für diese Sensor-Auswahl vorhanden.';
+          msgHtml = '<div style="color:#fbbf24; font-weight:700;">⚠️ Keine Einheiten für ' + escapeHtml(sensor === 'ALL' ? 'Alle Sensoren' : sensor) + ' in der Historie vorhanden.</div>' +
+            '<div class="muted" style="margin-top:4px;">Importiere zuerst Einheiten aus dem CL831-Speicher / Log oder speichere eine Stoppuhr-Einheit.</div>';
+        }
+        if (fbBox) {
+          fbBox.style.display = 'block';
+          fbBox.style.borderColor = '#d97706';
+          fbBox.innerHTML = msgHtml;
+        }
+        showToast(toastMsg);
         return;
       }
 
       const outRows = noHeader ? data.rows : [data.header, ...data.rows];
       const tsv = outRows.map(r => r.map(c => String(c).replace(/\t|\r|\n/g, ' ')).join('\t')).join('\n');
-      try {
-        await navigator.clipboard.writeText(tsv);
-        showToast('📋 ' + data.rows.length + ' Zeile(n) als TSV kopiert – direkt in Zelle A12 einfügen!');
-      } catch (e) {
-        showToast('Zwischenablage blockiert – bitte CSV herunterladen.');
+      const res = await copyTextWithFallback(tsv);
+      const sensorLabel = sensor === 'ALL' ? 'Alle Sensoren' : sensor;
+      const targetCell = noHeader ? 'Zelle A12 (oder erste freie Zeile)' : 'Zelle A11 (inkl. Kopfzeile)';
+
+      if (res.ok) {
+        const methodNote = res.method === 'fallback' ? ' (über Textfeld-Fallback)' : '';
+        showToast('✅ ' + data.rows.length + ' Zeile(n) kopiert – in Google Sheets ab A12 mit Strg+V einfügen!');
+        if (fbBox) {
+          fbBox.style.display = 'block';
+          fbBox.style.borderColor = '#16a34a';
+          fbBox.innerHTML =
+            '<div style="color:#4ade80; font-weight:800;">✅ ' + data.rows.length + ' Zeile(n) für ' + escapeHtml(sensorLabel) + ' in die Zwischenablage kopiert' + methodNote + '!</div>' +
+            '<div style="margin-top:4px;"><b>Nächster Schritt:</b> Öffne deine Google-Tabelle <b>TrackPulseCoach</b> im passenden Sensor-Blatt, klicke auf <b>' + targetCell + '</b> und füge die Daten mit <b>Strg+V</b> (bzw. Tippen → Einfügen) ein.</div>' +
+            '<details style="margin-top:8px;"><summary class="muted" style="cursor:pointer;">Kopierten TSV-Text anzeigen / manuell kopieren</summary>' +
+            '<textarea readonly onclick="this.select()" style="margin-top:6px; min-height:70px;">' + escapeHtml(tsv) + '</textarea></details>';
+        }
+      } else {
+        showToast('⚠️ Automatische Zwischenablage blockiert – bitte im Textfeld unten kopieren.');
+        if (fbBox) {
+          fbBox.style.display = 'block';
+          fbBox.style.borderColor = '#d97706';
+          fbBox.innerHTML =
+            '<div style="color:#fbbf24; font-weight:800;">⚠️ Browser hat die Zwischenablage blockiert (' + data.rows.length + ' Zeile(n) bereit)</div>' +
+            '<div style="margin-top:4px;">Klicke in das Textfeld unten, drücke <b>Strg+C</b> (Kopieren) und füge die Daten in Google Sheets ab <b>' + targetCell + '</b> mit <b>Strg+V</b> ein:</div>' +
+            '<textarea readonly onclick="this.select()" style="margin-top:6px; min-height:90px;">' + escapeHtml(tsv) + '</textarea>';
+        }
       }
     }
 
