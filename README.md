@@ -1,46 +1,47 @@
 # TrackPulse Coach
 
-**TrackPulse Coach** ist eine leichtgewichtige, eigenständige Single-File-Web-App (Zero-Dependency) für das Lauf- und Bahntraining (400m-Bahn). Sie verbindet sich per **Web Bluetooth (BLE)** direkt mit Herzfrequenz-Sensoren wie dem **Sportstech sPulse** und läuft komplett lokal im Browser – gehostet über GitHub Pages.
+Web-BLE Progressive Web App (PWA) für das parallele Herzfrequenz-Tracking, die 400m-Bahn-Zeitnahme und den automatisierten Speicher-Import von **Sportstech sPulse (Chileaf CL831)** Pulsmessern – inklusive direkter Synchronisation mit **Google Sheets** und **Google Drive**.
 
-- **Live-App:** [https://majcho.github.io/trackpulse-coach/](https://majcho.github.io/trackpulse-coach/)
-- **Zielgerät:** Android-Smartphone (z. B. Samsung Galaxy S26 Ultra) mit **Google Chrome**
-- **Ziel-Sensoren:** Sportstech sPulse (Chileaf-Plattform, BLE Heart Rate Service `0x180D`)
-
----
-
-## Funktionsumfang
-
-- **Live-Herzfrequenz & Zonen:** Gleichzeitige Anzeige von bis zu 10 Athleten mit automatischer Farb-Codierung der Herzfrequenzzonen (Z1–Z5) basierend auf individueller `HFmax` sowie Akkustand (`0x180F`).
-- **400m-Bahn-Stoppuhr:**
-  - **Startmodi:** Massenstart, Einzelstart (pro Kachel) und Auto-Versatz (mit Countdown).
-  - **Splits & Ziel:** Konfigurierbare Gesamtdistanz (z. B. 200 m, 400 m, 800 m, 1000 m) und Split-Abschnitte (100 m / 200 m / 400 m) inkl. Pace-Berechnung (`/km`).
-  - **Erholungspuls (HRR):** Automatische Messung des Pulses und Pulsabfalls nach **60 s** und **120 s** im Ziel.
-- **Automatische Läufer ↔ Sensor-Zuordnung:** Bekannte BLE-Sensoren werden anhand ihrer Geräte-ID in `localStorage` (`trackpulse_profiles_v1`) gespeichert und beim erneuten Verbinden automatisch dem richtigen Athleten zugewiesen.
-- **Trainingshistorie & JSON-Backup:** Speicherung abgeschlossener Einheiten in `localStorage` (`trackpulse_history_v1`) sowie vollständiger Export/Import aller Profile, Einheiten und Einstellungen als JSON-Datei.
-- **Dark Mode & Sonnenlicht-Modus:** Umschaltbares High-Contrast-Theme für gute Ablesbarkeit im Stadion.
-- **Integrierte BLE GATT-Diagnose:** Liest Standard- und herstellereigene Dienste (inkl. Chileaf/sPulse `aae28f00-71b5-42a1-8c3c-f9cf6ac969d0`) aus und erstellt einen kopierbaren Diagnose-Bericht.
-- **Demo-Modus:** Simuliert 3 Läufer mit realistischen Live-Pulswerten zum Testen ohne Hardware.
+**Live-App (Chrome / Android / Desktop):**  
+https://majcho.github.io/trackpulse-coach/
 
 ---
 
-## Technische Details
+## Funktionsübersicht
 
-| Komponente | Beschreibung |
-| :--- | :--- |
-| **Architektur** | Einzelne `index.html` (HTML, CSS, Vanilla JS – keine externen Bibliotheken) |
-| **Persistenz** | `localStorage` (`trackpulse_profiles_v1`, `trackpulse_history_v1`, `trackpulse_settings_v1`) |
-| **BLE Standard-Dienste** | Heart Rate (`0x180D`), Battery (`0x180F`), Device Information (`0x180A`) |
-| **BLE Custom-Dienst** | Chileaf / sPulse (`aae28f00-71b5-42a1-8c3c-f9cf6ac969d0`) |
-| **Hosting** | GitHub Pages (Branch `main`) |
+### 1. Live-Monitoring & 400m-Bahn-Stoppuhr
+* **Multi-Sensor Web-BLE:** Parallele Verbindung von bis zu **10 BLE-Pulssensoren** (Standard Heart Rate Service `0x180D` & Battery Service `0x180F`), inklusive Wiederverbinden bekannter Sensoren.
+* **Herzfrequenz-Zonen:** Echtzeit-Anzeige von BPM, Zonen (`Z1–Z5`), Ø/Max-Puls und Akkustand pro Athlet.
+* **400m-Stoppuhr:** Massenstart, Einzelstart und Auto-Versatz, Distanz-Presets (`200 m`, `400 m`, `800 m`, `1000 m` oder frei wählbar), Split-Erfassung (einzeln & für alle) sowie direkter Speicherung in der Historie.
+* **Darstellung & Test:** Umschaltbar zwischen **Dark Mode** und **Sonnenlicht-Modus** für den Einsatz auf der Laufbahn; integrierter **Demo-Modus** mit 3 Läufern.
 
----
+### 2. BLE GATT-Diagnose & Chileaf CL831 Speicher-Import
+* **GATT-Diagnose-Modal:** Liest Standard- und Chileaf-Dienste (`aae28f00-71b5-42a1-8c3c-f9cf6ac969d0`, TX `aae28f01`, RX `aae28f02`) aus und erzeugt einen kopierbaren Diagnose-Bericht.
+* **CL831-Speicherabfrage (Read-Only):**
+  * `0x21` – Liste gespeicherter Einheiten-Zeitstempel
+  * `0x16` – 7-Tage-Übersicht
+  * `0x24` – RR/HRV-Abfrage
+  * `0x08` – Aktuelle UTC-Uhrzeit an den Sensor senden
+  * `0x22` / `0x23` – Abruf und Dekodierung der 1-Hz-Pulsverläufe (inkl. `0x15`-Heartbeat-Filter)
+* **Log-Paste-Importer:** Kopierte CL831-Diagnose-Logs können im Tab **Historie** direkt eingefügt, gegen Google Sheets abgeglichen und importiert werden.
 
-## Voraussetzungen für Web Bluetooth (Android)
+### 3. Google Sheets Direkt-Sync & Google Drive Rohdaten-Archiv
+Die App arbeitet nach einer **speichersparenden 2-Ebenen-Architektur** für die Master-Tabelle **`TrackPulseCoach`**:
+1. **Google Sheets (1 Zeile pro Einheit):** Speichert kompakte Tages-/Trainings-KPIs ab Zeile 12 in eigenen Sensor-Tabs (`sPulse06261847`, `sPulse06260291`, `sPulse06261825`) und aggregiert sie im Blatt **`Übersicht`**.
+2. **Google Drive (1-Hz-Rohdaten-CSV):** Archiviert sekundengenaue Pulsverläufe automatisch im Ordner `TrackPulseCoach/<Sensor>/` im Format:
+   ```text
+   YYYY-MM-DD_HH-MM_<Sensor>_<AthletenName>.csv
+   ```
 
-1. **Browser:** Google Chrome auf Android (nicht Samsung Internet).
-2. **System:** **Bluetooth** und **Standort (GPS)** müssen in Android aktiviert sein.
-3. **Chrome-Berechtigungen:** Unter *Einstellungen → Apps → Chrome → Berechtigungen* müssen **Geräte in der Nähe** und **Standort** zugelassen sein.
-4. **Sensor-Status:** Das Sportstech sPulse muss **blau blinken** (nicht mit einer anderen App wie *X-Fitness* oder direkt in den Android-Bluetooth-Einstellungen gekoppelt sein).
+* **Automatischer Live-Abruf beim Start (`doGet`):** Lädt beim Öffnen der App automatisch vorhandene Einheiten und Athleten-Zuordnungen aus Google Sheets, markiert vollständige Einträge als `✅ In Sheets` und erkennt leere `0x21`-Platzhalter als `🔄 In Sheets (leer – Update senden)`.
+* **Direkt-Übertragung (`doPost`):** Sendet neue Einheiten per Klick auf **„🚀 Direkt an Google Sheets senden“** direkt in die passenden Sensor-Tabs, aktualisiert leere `0x21`-Zeilen und legt die 1-Hz-CSVs in Google Drive ab.
+* **Qualitätsfilter (Standard: aktiv):** Ignoriert beim Import und beim Export automatisch Kurztests mit **Dauer < 1 Minute (< 60 s / < 60 Messpunkte)** sowie Einheiten mit **Ø Puls ≤ 100 BPM**.
+* **Fallback-Exporte:** TSV-Kopie für die Zwischenablage (mit 3-Stufen-Fallback, direkt ab Zelle `A12` einfügbar) sowie CSV-Download pro Sensor oder gesammelt.
+
+### 4. Athleten-Profile, Sensor-Zuordnung & Backup
+* Verwaltung von Athleten-Profilen (Name, Max-HF, Ruhe-HF, Notiz).
+* Automatische oder manuelle Zuordnung der letzten 3 Athleten-Profile auf die Sensoren **`sPulse06261847`**, **`sPulse06260291`** und **`sPulse06261825`**.
+* Vollständiger **JSON-Export & -Import** aller Profile, Sensor-Zuordnungen, Einheiten und Abgleichsdaten.
 
 ---
 
@@ -48,7 +49,43 @@
 
 ```text
 trackpulse-coach/
-├── index.html          # Komplette Web-App (UI, Logik, BLE, GATT-Diagnose)
-├── README.md           # Projektübersicht & Dokumentation
-└── WORKFLOW.md         # Checkliste für Upload, Deployment & BLE-Prüfung
+├── index.html                    # Komplette Single-File Web-BLE PWA
+├── README.md                     # Projektdokumentation
+└── gh_upload_TrackPulseCoach.bat # Lokales Windows-Upload-Skript für GitHub Pages
 ```
+
+---
+
+## Einrichtung & Deployment
+
+### Voraussetzungen
+* **Browser mit Web-Bluetooth-Unterstützung:** Google Chrome (Android, Windows, macOS) oder Edge.
+* **HTTPS:** Web Bluetooth funktioniert ausschließlich über HTTPS (z. B. GitHub Pages) oder `localhost`.
+
+### Auf GitHub Pages aktualisieren
+1. Aktuelle `index.html` (und ggf. `README.md`) im lokalen Projektordner speichern.
+2. `gh_upload_TrackPulseCoach.bat` per Doppelklick ausführen und nach `[OK] Upload erfolgreich!` ca. 60 Sekunden warten.
+3. App in Chrome öffnen (bei Bedarf mit Cache-Buster, z. B. `?v=15`).
+
+### Google Apps Script (Direkt-Sync)
+1. In der Google-Tabelle **TrackPulseCoach** unter **Erweiterungen → Apps Script** das Skript mit `doGet()` und `doPost()` einfügen.
+2. Über **Bereitstellen → Bereitstellungen verwalten** als **Web-App** (*Ausführen als: Ich*, *Zugriff: Jeder*) bereitstellen und die Google-Sheets-/Drive-Freigabe bestätigen.
+3. Die Web-App-URL (`https://script.google.com/macros/s/.../exec`) ist als Standard in der App hinterlegt und kann im Tab **Historie** jederzeit angepasst werden.
+
+---
+
+## Spaltenformat (Google Sheets, 11 Spalten ab Zeile 12)
+
+| Spalte | Feld | Hinweis |
+| :--- | :--- | :--- |
+| A | `Datum` | `TT.MM.JJJJ` |
+| B | `Uhrzeit` | `HH:MM` |
+| C | `Quelle` | z. B. `CL831 Speicher (0x22)` oder `TrackPulse Stoppuhr` |
+| D | `Einheit / Titel` | Trainingsname |
+| E | `Dauer` | `HH:MM:SS` |
+| F | `Distanz (m)` | Optional (Stoppuhr) |
+| G | `Ø Puls (BPM)` | Numerisch |
+| H | `Max Puls (BPM)` | Numerisch |
+| I | `Min Puls (BPM)` | Numerisch |
+| J | `Messpunkte` | Anzahl 1-Hz-Werte |
+| K | `Notizen` | Athlet, Splits & Pfad zur 1-Hz-CSV in Google Drive |
