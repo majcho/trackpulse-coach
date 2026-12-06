@@ -596,7 +596,7 @@
         <div style="background:var(--bg-input); border:1px solid var(--border); border-radius:10px; padding:10px; margin-bottom:10px;">
           <label class="muted" style="display:block; margin-bottom:4px; font-weight:700;">🚀 Direkt-Übertragung (Google Apps Script Web-App-URL):</label>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <input type="text" id="sheetsWebAppUrlInput" style="flex:1; min-width:200px;" placeholder="https://script.google.com/macros/s/.../exec" onchange="saveSheetsWebAppUrl(this.value)" />
+            <input type="text" id="sheetsWebAppUrlInput" style="flex:1; min-width:200px;" value="https://script.google.com/macros/s/AKfycbz1KV0G3P4RTVk1kd_HTOxZIawt8LWIosUnAajcH-8q9zyOtRZUnH1w95XJHWKg8i12/exec" placeholder="https://script.google.com/macros/s/.../exec" onchange="saveSheetsWebAppUrl(this.value)" />
             <button class="btn btn-accent" id="btnSendDirectSheets" onclick="sendDirectToGoogleSheets()">🚀 Direkt an Google Sheets senden</button>
           </div>
         </div>
@@ -749,6 +749,7 @@
     ========================================================================= */
     const STORAGE_KEY = 'trackpulse_coach_v10_state';
     const KNOWN_SENSORS = ['sPulse06261847', 'sPulse06260291', 'sPulse06261825'];
+    const DEFAULT_SHEETS_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbz1KV0G3P4RTVk1kd_HTOxZIawt8LWIosUnAajcH-8q9zyOtRZUnH1w95XJHWKg8i12/exec';
 
     const UUID_HR_SERVICE = 0x180d;
     const UUID_HR_CHAR = 0x2a37;
@@ -776,7 +777,7 @@
         sPulse06260291: [],
         sPulse06261825: []
       },
-      sheetsWebAppUrl: '',
+      sheetsWebAppUrl: DEFAULT_SHEETS_WEBAPP_URL,
       knownDeviceIds: []
     };
 
@@ -898,7 +899,7 @@
           if (parsed.sheetsRefs && typeof parsed.sheetsRefs === 'object') {
             appState.sheetsRefs = Object.assign({}, appState.sheetsRefs, parsed.sheetsRefs);
           }
-          if (typeof parsed.sheetsWebAppUrl === 'string') appState.sheetsWebAppUrl = parsed.sheetsWebAppUrl;
+          if (typeof parsed.sheetsWebAppUrl === 'string' && parsed.sheetsWebAppUrl.trim()) appState.sheetsWebAppUrl = parsed.sheetsWebAppUrl.trim();
           if (Array.isArray(parsed.knownDeviceIds)) appState.knownDeviceIds = parsed.knownDeviceIds;
         }
       } catch (e) {
