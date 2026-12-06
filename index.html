@@ -827,7 +827,7 @@
       el.textContent = msg;
       el.classList.add('show');
       clearTimeout(el._timer);
-      el._timer = setTimeout(() => el.classList.remove('show'), 3200);
+      el._timer = setTimeout(() => el.classList.remove('show'), 10000);
     }
 
     function escapeHtml(str) {
