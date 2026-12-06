@@ -593,6 +593,13 @@
             </label>
           </div>
         </div>
+        <div style="background:var(--bg-input); border:1px solid var(--border); border-radius:10px; padding:10px; margin-bottom:10px;">
+          <label class="muted" style="display:block; margin-bottom:4px; font-weight:700;">🚀 Direkt-Übertragung (Google Apps Script Web-App-URL):</label>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <input type="text" id="sheetsWebAppUrlInput" style="flex:1; min-width:200px;" placeholder="https://script.google.com/macros/s/.../exec" onchange="saveSheetsWebAppUrl(this.value)" />
+            <button class="btn btn-accent" id="btnSendDirectSheets" onclick="sendDirectToGoogleSheets()">🚀 Direkt an Google Sheets senden</button>
+          </div>
+        </div>
         <div class="btn-grid-3">
           <button class="btn btn-success" id="btnCopySheetsTsv" onclick="copyGoogleSheetsTsv()">📋 Für Google Sheets kopieren (TSV)</button>
           <button class="btn btn-primary" onclick="downloadSensorCsv()">⬇️ Sensor-CSV herunterladen</button>
@@ -769,6 +776,7 @@
         sPulse06260291: [],
         sPulse06261825: []
       },
+      sheetsWebAppUrl: '',
       knownDeviceIds: []
     };
 
@@ -890,6 +898,7 @@
           if (parsed.sheetsRefs && typeof parsed.sheetsRefs === 'object') {
             appState.sheetsRefs = Object.assign({}, appState.sheetsRefs, parsed.sheetsRefs);
           }
+          if (typeof parsed.sheetsWebAppUrl === 'string') appState.sheetsWebAppUrl = parsed.sheetsWebAppUrl;
           if (Array.isArray(parsed.knownDeviceIds)) appState.knownDeviceIds = parsed.knownDeviceIds;
         }
       } catch (e) {
@@ -2214,6 +2223,125 @@
       return { header: header, rows: rows };
     }
 
+    function saveSheetsWebAppUrl(val) {
+      appState.sheetsWebAppUrl = String(val || '').trim();
+      saveState();
+      if (appState.sheetsWebAppUrl) {
+        showToast('🔗 Web-App-URL gespeichert.');
+      }
+    }
+
+    async function sendDirectToGoogleSheets() {
+      const urlInp = document.getElementById('sheetsWebAppUrlInput');
+      const url = (urlInp ? urlInp.value : appState.sheetsWebAppUrl || '').trim();
+      const fbBox = document.getElementById('exportFeedbackBox');
+      const btn = document.getElementById('btnSendDirectSheets');
+
+      if (!url || !url.startsWith('https://script.google.com/')) {
+        showToast('⚠️ Bitte zuerst die Google Apps Script Web-App-URL eintragen.');
+        if (fbBox) {
+          fbBox.style.display = 'block';
+          fbBox.style.borderColor = '#d97706';
+          fbBox.innerHTML = '<div style="color:#fbbf24; font-weight:800;">⚠️ Keine gültige Web-App-URL hinterlegt</div>' +
+            '<div class="muted" style="margin-top:4px;">Füge oben deine <code>https://script.google.com/macros/s/.../exec</code> URL aus Google Sheets (Erweiterungen → Apps Script → Bereitstellen) ein.</div>';
+        }
+        return;
+      }
+
+      appState.sheetsWebAppUrl = url;
+      saveState();
+
+      const sensor = document.getElementById('exportSensorSelect')?.value || 'ALL';
+      const onlyNew = document.getElementById('exportOnlyNewCheck')?.checked;
+      const filtered = appState.history.filter(h => {
+        if (sensor !== 'ALL' && h.sensor !== sensor) return false;
+        if (onlyNew && isKeyInSheets(h.sensor, h.date, h.time)) return false;
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        showToast('Keine neuen Einheiten zum Senden vorhanden.');
+        if (fbBox) {
+          fbBox.style.display = 'block';
+          fbBox.style.borderColor = '#d97706';
+          fbBox.innerHTML = '<div style="color:#fbbf24; font-weight:800;">⚠️ 0 Einheiten zum Senden gefunden</div>' +
+            '<div class="muted" style="margin-top:4px;">Prüfe die Sensor-Auswahl oder deaktiviere „Nur neue Einheiten exportieren“.</div>';
+        }
+        return;
+      }
+
+      // Nach Sensor gruppieren, damit jeder Sensor in sein eigenes Tabellenblatt landet
+      const bySensor = {};
+      filtered.forEach(h => {
+        const sName = h.sensor || KNOWN_SENSORS[0];
+        if (!bySensor[sName]) bySensor[sName] = [];
+        const prof = getAthleteForSensor(sName);
+        let note = h.notes || '';
+        if (prof && !note.includes(prof.name)) {
+          note = note ? (prof.name + ' | ' + note) : ('Athlet: ' + prof.name);
+        }
+        bySensor[sName].push([
+          h.date || '',
+          h.time || '',
+          h.source || '',
+          h.title || '',
+          h.duration || '',
+          h.distance !== '' && h.distance != null ? Number(h.distance) : '',
+          h.avgHr !== '' && h.avgHr != null ? Number(h.avgHr) : '',
+          h.maxHr !== '' && h.maxHr != null ? Number(h.maxHr) : '',
+          h.minHr !== '' && h.minHr != null ? Number(h.minHr) : '',
+          h.samplesCount ? Number(h.samplesCount) : '',
+          note
+        ]);
+      });
+
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Sende an Google Sheets…'; }
+      try {
+        // text/plain vermeidet CORS-Preflight bei Google Apps Script
+        const resp = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ bySensor: bySensor })
+        });
+        const result = await resp.json();
+
+        if (result && result.ok) {
+          // Gesendete Zeitstempel direkt lokal als "In Sheets" markieren
+          Object.keys(bySensor).forEach(sName => {
+            const set = new Set(appState.sheetsRefs[sName] || []);
+            bySensor[sName].forEach(r => set.add(makeDateTimeKey(r[0], r[1])));
+            appState.sheetsRefs[sName] = Array.from(set);
+          });
+          saveState();
+          renderSheetsSyncStatus();
+          renderHistoryList();
+          renderCl831SessionsList();
+
+          showToast('✅ ' + result.added + ' Zeile(n) direkt in Google Sheets eingetragen!');
+          if (fbBox) {
+            fbBox.style.display = 'block';
+            fbBox.style.borderColor = '#16a34a';
+            fbBox.innerHTML =
+              '<div style="color:#4ade80; font-weight:800;">✅ Direkt-Übertragung erfolgreich!</div>' +
+              '<div style="margin-top:4px;"><b>' + result.added + '</b> neue Zeile(n) eingetragen, <b>' + (result.skipped || 0) + '</b> bereits vorhandene übersprungen.</div>';
+          }
+        } else {
+          throw new Error((result && result.error) ? result.error : 'Unbekannte Antwort vom Skript');
+        }
+      } catch (err) {
+        showToast('❌ Direkt-Senden fehlgeschlagen: ' + err.message);
+        if (fbBox) {
+          fbBox.style.display = 'block';
+          fbBox.style.borderColor = '#dc2626';
+          fbBox.innerHTML =
+            '<div style="color:#f87171; font-weight:800;">❌ Fehler bei der Direkt-Übertragung</div>' +
+            '<div class="muted" style="margin-top:4px;">' + escapeHtml(err.message) + ' – Prüfe, ob die Web-App auf „Zugriff: Jeder“ bereitgestellt wurde.</div>';
+        }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🚀 Direkt an Google Sheets senden'; }
+      }
+    }
+
     async function copyTextWithFallback(text) {
       if (navigator.clipboard && window.isSecureContext) {
         try {
@@ -2494,6 +2622,8 @@
       loadState();
       applyTheme();
       populateSensorDropdowns();
+      const urlInp = document.getElementById('sheetsWebAppUrlInput');
+      if (urlInp && appState.sheetsWebAppUrl) urlInp.value = appState.sheetsWebAppUrl;
       renderAthletesGrid();
       renderSheetsSyncStatus();
       renderHistoryList();
