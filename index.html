@@ -783,7 +783,8 @@
       history: [],
       sheetsRefs: Object.fromEntries(KNOWN_SENSORS.map(s => [s, []])),
       sheetsIncompleteRefs: Object.fromEntries(KNOWN_SENSORS.map(s => [s, []])),
-      sheetsWebAppUrl: ''
+      sheetsWebAppUrl: '',
+      deviceInfo: {}
     };
 
     // Live-Athleten (nicht persistent, aktive Sitzung)
@@ -952,6 +953,7 @@
           appState.sheetsIncompleteRefs = Object.assign({}, appState.sheetsIncompleteRefs, parsed.sheetsIncompleteRefs);
         }
         if (typeof parsed.sheetsWebAppUrl === 'string' && parsed.sheetsWebAppUrl.trim()) appState.sheetsWebAppUrl = parsed.sheetsWebAppUrl.trim();
+        if (parsed.deviceInfo && typeof parsed.deviceInfo === 'object') appState.deviceInfo = Object.assign({}, appState.deviceInfo, parsed.deviceInfo);
       }
     }
 
@@ -1314,6 +1316,31 @@
       return is16Bit ? dataView.getUint16(1, true) : dataView.getUint8(1);
     }
 
+    const DEVINFO_CHARS = { model: 0x2a24, hw: 0x2a27, fw: 0x2a26, sw: 0x2a28 };
+
+    // Liest Modell/Revisionen (0x180A) und Akku (0x180F); wird beim nächsten Senden ins Sensor-Blatt geschrieben.
+    async function readDeviceInfo(server, sensorName) {
+      const info = {};
+      try {
+        const svc = await server.getPrimaryService(UUID_DEVINFO_SERVICE);
+        for (const [key, uuid] of Object.entries(DEVINFO_CHARS)) {
+          try {
+            const val = await (await svc.getCharacteristic(uuid)).readValue();
+            const txt = new TextDecoder().decode(val).replace(/\0/g, '').trim();
+            if (txt) info[key] = txt;
+          } catch (e) {}
+        }
+      } catch (e) {}
+      try {
+        const bat = await (await (await server.getPrimaryService(UUID_BAT_SERVICE)).getCharacteristic(UUID_BAT_CHAR)).readValue();
+        info.battery = bat.getUint8(0);
+        info.batteryAt = formatDateDE(new Date()) + ' ' + formatTimeDE(new Date());
+      } catch (e) {}
+      appState.deviceInfo[sensorName] = Object.assign({}, appState.deviceInfo[sensorName], info);
+      saveState();
+      return info;
+    }
+
     async function attachBleDeviceToLive(device) {
       if (activeAthletes.length >= 10) {
         showToast('Maximal 10 Athleten gleichzeitig unterstützt.');
@@ -1330,13 +1357,8 @@
       const hrChar = await hrService.getCharacteristic(UUID_HR_CHAR);
       await hrChar.startNotifications();
 
-      let batteryLevel = null;
-      try {
-        const batService = await server.getPrimaryService(UUID_BAT_SERVICE);
-        const batChar = await batService.getCharacteristic(UUID_BAT_CHAR);
-        const batVal = await batChar.readValue();
-        batteryLevel = batVal.getUint8(0);
-      } catch (e) {}
+      const devInfo = await readDeviceInfo(server, sensorName);
+      const batteryLevel = devInfo.battery != null ? devInfo.battery : null;
 
       const mappedProf = getAthleteForSensor(sensorName);
       const athleteObj = {
@@ -1564,6 +1586,8 @@
       const server = await device.gatt.connect();
       gattState.device = device;
       gattState.server = server;
+      const devInfo = await readDeviceInfo(server, device.name || device.id);
+      appendCl831Log('Geräteinfo: ' + JSON.stringify(devInfo));
       updateModalSensorLabel();
 
       const chService = await server.getPrimaryService(UUID_CHILEAF_SERVICE);
@@ -2546,7 +2570,7 @@
 
       const skippedFilterLocal = skippedDur + skippedHr;
 
-      if (filtered.length === 0) {
+      if (filtered.length === 0 && Object.keys(appState.deviceInfo).length === 0) {
         let detailMsg = 'Prüfe die Sensor-Auswahl oder deaktiviere „Nur neue Einheiten exportieren“.';
         if (skippedFilterLocal > 0) {
           detailMsg = '<b>' + skippedFilterLocal + '</b> Einheit(en) wurden wegen der Filterregeln übersprungen (Dauer &lt; 1 Min.: <b>' + skippedDur + '</b> · Ø Puls &lt; 120 BPM: <b>' + skippedHr + '</b>).';
@@ -2585,7 +2609,7 @@
         const resp = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ bySensor: bySensor, rawArchives: rawArchives, applyFilters: useFilter })
+          body: JSON.stringify({ bySensor: bySensor, rawArchives: rawArchives, applyFilters: useFilter, deviceInfo: appState.deviceInfo })
         });
         const result = await resp.json();
 
@@ -2617,7 +2641,8 @@
           const filterSummary = totalFiltered > 0
             ? (' · <b>' + totalFiltered + '</b> durch Filter übersprungen (&lt; 1 Min.: ' + totalFilterDur + ', Ø Puls &lt; 120 BPM: ' + totalFilterHr + ')')
             : '';
-          const driveSummary = driveCnt > 0 ? (' · <b>' + driveCnt + '</b> CSV-Datei(en) in Google Drive archiviert') : '';
+          const driveSummary = (driveCnt > 0 ? (' · <b>' + driveCnt + '</b> CSV-Datei(en) in Google Drive archiviert') : '') +
+            (Number(result.deviceUpdated) > 0 ? (' · Gerätedaten/Akku für <b>' + result.deviceUpdated + '</b> Sensor(en) aktualisiert') : '');
 
           showToast('✅ ' + result.added + ' neu · ' + updatedCnt + ' aktualisiert' + (driveCnt > 0 ? (' · ' + driveCnt + ' Drive-CSV') : '') + '!');
           if (fbBox) {
