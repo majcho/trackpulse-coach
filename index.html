@@ -513,6 +513,18 @@
         </div>
       </div>
       <div id="athletesGrid" class="athletes-grid"></div>
+
+      <div class="card" style="margin-top:12px;">
+        <div class="section-title">🫀 Ruhe-HRV (2 Min.)</div>
+        <div class="muted" style="font-size:0.8rem; margin-bottom:6px;">Athlet liegt/sitzt ruhig, Band live verbunden. Gültige RR-Intervalle: 300–2000 ms, Sprung ≤ 20 % zum vorigen.</div>
+        <div class="btn-row" style="align-items:center;">
+          <select id="hrvSensorSelect" style="max-width:220px;"></select>
+          <button class="btn btn-primary btn-sm" id="btnHrvStart" onclick="startHrvMeasurement()">▶ Messung starten (120 s)</button>
+          <button class="btn btn-danger btn-sm" id="btnHrvStop" onclick="stopHrvMeasurement(true)" style="display:none;">⏹ Abbrechen</button>
+        </div>
+        <div id="hrvLiveBox" class="muted" style="margin-top:8px;"></div>
+        <div id="hrvResultBox" style="margin-top:8px;"></div>
+      </div>
     </section>
 
     <!-- ================= TAB 2: HISTORIE & EXPORT ================= -->
@@ -915,6 +927,7 @@
     }
 
     function checkSessionQualityFilter(sessionObj) {
+      if (sessionObj.source === 'HRV-Messung') return { ok: true, reason: '' };
       const durSec = parseDurationToSeconds(sessionObj.duration);
       const samplesCnt = Number(sessionObj.samplesCount) || (Array.isArray(sessionObj.samples) ? sessionObj.samples.length : 0);
       const effectiveSec = Math.max(durSec, samplesCnt);
@@ -1232,6 +1245,7 @@
     }
 
     function renderAthletesGrid() {
+      populateHrvSensorSelect();
       const grid = document.getElementById('athletesGrid');
       const empty = document.getElementById('athletesEmptyState');
       if (!grid || !empty) return;
@@ -1343,13 +1357,142 @@
       for (; off + 1 < dv.byteLength; off += 2) out.push(Math.round(dv.getUint16(off, true) * 1000 / 1024));
       return out;
     }
+    // Artefaktfilter: 300–2000 ms und max. 20 % Sprung zum vorigen Roh-Intervall (Vergleich mit Rohwert, damit echte Pulsänderungen nicht dauerhaft gesperrt werden).
+    function isValidRr(rr, prevRaw) {
+      if (rr < 300 || rr > 2000) return false;
+      return !(prevRaw > 0 && Math.abs(rr - prevRaw) / prevRaw > 0.2);
+    }
+    function computeHrv(rr) {
+      const n = rr.length;
+      if (n < 3) return null;
+      const mean = rr.reduce((a, b) => a + b, 0) / n;
+      let sq = 0, nn50 = 0, varSum = 0;
+      for (let i = 1; i < n; i++) {
+        const d = rr[i] - rr[i - 1];
+        sq += d * d;
+        if (Math.abs(d) > 50) nn50++;
+      }
+      rr.forEach(v => { varSum += (v - mean) * (v - mean); });
+      const r1 = v => Math.round(v * 10) / 10;
+      return {
+        rmssd: r1(Math.sqrt(sq / (n - 1))),
+        sdnn: r1(Math.sqrt(varSum / (n - 1))),
+        pnn50: r1(nn50 / (n - 1) * 100),
+        restHr: Math.round(60000 / mean),
+        count: n
+      };
+    }
+
+    const HRV_DURATION_SEC = 120;
+    const hrvState = { sensor: null, startMs: 0, rr: [], rejected: 0, timer: null, result: null };
+
+    function populateHrvSensorSelect() {
+      const sel = document.getElementById('hrvSensorSelect');
+      if (!sel) return;
+      const cur = sel.value;
+      const live = activeAthletes.filter(a => !a.isDemo);
+      sel.innerHTML = live.length
+        ? live.map(a => '<option value="' + escapeHtml(a.sensorName) + '">' + escapeHtml(a.displayName + ' (' + a.sensorName + ')') + '</option>').join('')
+        : '<option value="">– kein Sensor live verbunden –</option>';
+      if (cur && live.some(a => a.sensorName === cur)) sel.value = cur;
+    }
+    function startHrvMeasurement() {
+      populateHrvSensorSelect();
+      const sensor = document.getElementById('hrvSensorSelect')?.value;
+      if (!sensor) { showToast('Bitte zuerst einen BLE-Sensor live verbinden.'); return; }
+      stopHrvMeasurement(false);
+      Object.assign(hrvState, { sensor: sensor, startMs: Date.now(), rr: [], rejected: 0, result: null });
+      document.getElementById('hrvResultBox').innerHTML = '';
+      document.getElementById('btnHrvStart').style.display = 'none';
+      document.getElementById('btnHrvStop').style.display = '';
+      hrvState.timer = setInterval(updateHrvLive, 1000);
+      updateHrvLive();
+    }
+    function stopHrvMeasurement(aborted) {
+      if (hrvState.timer) clearInterval(hrvState.timer);
+      hrvState.timer = null;
+      const bs = document.getElementById('btnHrvStart'), bt = document.getElementById('btnHrvStop');
+      if (bs) bs.style.display = '';
+      if (bt) bt.style.display = 'none';
+      if (aborted && hrvState.sensor) {
+        hrvState.sensor = null;
+        const lb = document.getElementById('hrvLiveBox');
+        if (lb) lb.textContent = 'Messung abgebrochen.';
+      }
+    }
+    function updateHrvLive() {
+      const left = Math.max(0, HRV_DURATION_SEC - Math.floor((Date.now() - hrvState.startMs) / 1000));
+      const lb = document.getElementById('hrvLiveBox');
+      if (lb) lb.innerHTML = '⏱ <b>' + left + ' s</b> · ' + escapeHtml(hrvState.sensor) + ' · gültige RR: <b>' + hrvState.rr.length + '</b> · verworfen: ' + hrvState.rejected +
+        (hrvState.rr.length ? ' · letztes RR: ' + hrvState.rr[hrvState.rr.length - 1] + ' ms' : '');
+      if (left === 0) finishHrvMeasurement();
+    }
+    function finishHrvMeasurement() {
+      stopHrvMeasurement(false);
+      const res = computeHrv(hrvState.rr);
+      const box = document.getElementById('hrvResultBox');
+      if (!res) {
+        if (box) box.innerHTML = '<div class="tag tag-warn">Zu wenige gültige RR-Intervalle (' + hrvState.rr.length + '). Sendet das Band RR? → „🫀 RR-Status ins Log“ im CL831-Dialog prüfen.</div>';
+        hrvState.sensor = null;
+        return;
+      }
+      res.sensor = hrvState.sensor;
+      res.rejected = hrvState.rejected;
+      res.durationSec = Math.round((Date.now() - hrvState.startMs) / 1000);
+      hrvState.result = res;
+      hrvState.sensor = null;
+      if (box) box.innerHTML =
+        '<div class="session-row" style="flex-wrap:wrap;"><div><b>RMSSD ' + res.rmssd + ' ms</b> · SDNN ' + res.sdnn + ' ms · pNN50 ' + res.pnn50 + ' % · Ø Ruhepuls ' + res.restHr + ' BPM' +
+        '<div class="muted" style="font-size:0.8rem;">' + res.count + ' gültige RR · ' + res.rejected + ' verworfen' + (res.rejected > res.count * 0.1 ? ' ⚠️ viele Artefakte – Messung ggf. wiederholen' : '') + '</div></div>' +
+        '<button class="btn btn-success btn-sm" onclick="saveHrvToHistory()">💾 In Historie speichern</button></div>';
+    }
+    function hrvNote(r) {
+      return 'HRV: RMSSD ' + r.rmssd + ' ms · SDNN ' + r.sdnn + ' ms · pNN50 ' + r.pnn50 + ' % · Ø Ruhepuls ' + r.restHr + ' BPM · ' + r.count + ' RR';
+    }
+    function saveHrvToHistory() {
+      const r = hrvState.result;
+      if (!r) return;
+      const prof = getAthleteForSensor(r.sensor);
+      const now = new Date();
+      appState.history.unshift({
+        id: 'hrv_' + Date.now(),
+        sensor: r.sensor,
+        athleteName: prof ? prof.name : '',
+        date: formatDateDE(now),
+        time: formatTimeDE(now),
+        source: 'HRV-Messung',
+        title: 'Ruhe-HRV (' + Math.round(r.durationSec / 60) + ' Min.)',
+        duration: formatDurationSec(r.durationSec),
+        distance: '',
+        avgHr: r.restHr,
+        maxHr: '',
+        minHr: '',
+        samplesCount: r.count,
+        samples: [],
+        hrv: { rmssd: r.rmssd, sdnn: r.sdnn, pnn50: r.pnn50, count: r.count, rejected: r.rejected },
+        notes: hrvNote(r)
+      });
+      hrvState.result = null;
+      saveState();
+      updateBadges();
+      populateSensorDropdowns();
+      document.getElementById('hrvResultBox').innerHTML = '<div class="tag tag-sheets">✅ HRV in Historie gespeichert – Export überträgt die Werte in Spalte K (Notizen).</div>';
+    }
+
     function recordRr(sensorName, dv) {
-      const st = rrStore[sensorName] || (rrStore[sensorName] = { rows: [], flags: {}, raw: [] });
+      const st = rrStore[sensorName] || (rrStore[sensorName] = { rows: [], flags: {}, raw: [], prevRaw: 0 });
       const fk = '0x' + dv.getUint8(0).toString(16).padStart(2, '0');
       st.flags[fk] = (st.flags[fk] || 0) + 1;
       if (st.raw.length < 5) st.raw.push(bytesToHex(new Uint8Array(dv.buffer)));   // erste Rohpakete zur Diagnose
       const now = Date.now();
-      parseRrMs(dv).forEach(rr => { if (rr > 250 && rr < 2500) st.rows.push([now, rr]); });
+      parseRrMs(dv).forEach(rr => {
+        const ok = isValidRr(rr, st.prevRaw);
+        st.prevRaw = rr;
+        if (ok) st.rows.push([now, rr]);
+        if (hrvState.timer && hrvState.sensor === sensorName) {
+          if (ok) hrvState.rr.push(rr); else hrvState.rejected++;
+        }
+      });
       if (st.rows.length > 50000) st.rows.splice(0, st.rows.length - 50000);
     }
     function rmssd(rows) {
@@ -3018,6 +3161,7 @@
     }
     // Keytel et al. (2005): kcal/min aus Ø-HF, Gewicht, Alter, Geschlecht; × Dauer in Minuten.
     function calculateCaloriesKeytel(h) {
+      if (h.source === 'HRV-Messung') return '';
       const hr = Number(h.avgHr);
       const sec = parseDurationToSeconds(h.duration);
       if (!(hr > 0) || !(sec > 0)) return '';
