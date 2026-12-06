@@ -770,6 +770,8 @@
     const SYNC_START_DATE = '03.12.2026'; // Einheiten davor werden überall ignoriert
 
     const UUID_HR_SERVICE = 0x180d;
+    const UUID_RSC_SERVICE = 0x1814;   // Running Speed and Cadence
+    const UUID_RSC_CHAR = 0x2a53;
     const UUID_HR_CHAR = 0x2a37;
     const UUID_BAT_SERVICE = 0x180f;
     const UUID_BAT_CHAR = 0x2a19;
@@ -1139,6 +1141,7 @@
         a.elapsedMs = 0;
         a.splits = [];
         a.hrSamples = [];
+        a.cadSamples = [];
       });
       renderAthletesGrid();
     }
@@ -1207,7 +1210,7 @@
       return {
         bpm: a.bpm || '–',
         zone: computeHrZone(a.bpm, prof ? prof.maxHr : 195),
-        stats: 'Ø ' + (avgOf(a.hrSamples) || '–') + ' · Max ' + (n ? Math.max(...a.hrSamples) : '–') + ' bpm · Akku ' + (a.battery != null ? a.battery + '%' : '–')
+        stats: 'Ø ' + (avgOf(a.hrSamples) || '–') + ' · Max ' + (n ? Math.max(...a.hrSamples) : '–') + ' bpm' + (a.cadSamples && a.cadSamples.length ? ' · ' + a.cadence + ' spm' : '') + ' · Akku ' + (a.battery != null ? a.battery + '%' : '–')
       };
     }
 
@@ -1289,6 +1292,9 @@
         const minHr = samples.length ? Math.min(...samples) : '';
         const noteParts = [];
         if (mappedProf) noteParts.push('Athlet: ' + mappedProf.name);
+        const cadAvg = a.cadSamples && a.cadSamples.length ? avgOf(a.cadSamples) : '';
+        const cadMax = cadAvg !== '' ? Math.max(...a.cadSamples) : '';
+        if (cadAvg !== '') noteParts.push('Ø Schrittfrequenz ' + cadAvg + ' spm (Max ' + cadMax + ')');
         if (a.splits.length) noteParts.push('Splits: ' + a.splits.map(formatStopwatchMs).join(', '));
 
         appState.history.unshift({
@@ -1306,6 +1312,8 @@
           minHr: minHr,
           samplesCount: samples.length,
           samples: samples,
+          avgCadence: cadAvg,
+          maxCadence: cadMax,
           notes: noteParts.join(' | ')
         });
         saved++;
@@ -1426,8 +1434,27 @@
         running: false,
         runStart: 0,
         elapsedMs: 0,
-        splits: []
+        splits: [],
+        cadence: 0,
+        cadSamples: []
       };
+
+      // Schrittfrequenz (spm): Standard-RSC-Dienst; Band ohne diesen Dienst liefert schlicht keine Kadenz.
+      try {
+        const rscChar = await (await server.getPrimaryService(UUID_RSC_SERVICE)).getCharacteristic(UUID_RSC_CHAR);
+        await rscChar.startNotifications();
+        rscChar.addEventListener('characteristicvaluechanged', (ev) => {
+          const cad = ev.target.value.getUint8(3);   // Flags(1) + Speed(2) + Kadenz(1, Schritte/min)
+          if (cad > 0 && cad < 250) {
+            athleteObj.cadence = cad;
+            athleteObj.cadSamples.push(cad);
+            if (athleteObj.cadSamples.length > 7200) athleteObj.cadSamples.shift();
+            updateAthleteLive(athleteObj);
+          }
+        });
+      } catch (e) {
+        appendCl831Log('Kadenz: ' + sensorName + ' bietet keinen RSC-Dienst (0x1814) – ' + (e && e.message ? e.message : e));
+      }
 
       hrChar.addEventListener('characteristicvaluechanged', (ev) => {
         const bpm = parseHeartRateValue(ev.target.value);
@@ -1458,7 +1485,7 @@
       try {
         const device = await navigator.bluetooth.requestDevice({
           filters: [{ services: [UUID_HR_SERVICE] }, { namePrefix: 'sPulse' }, { namePrefix: 'CL831' }],
-          optionalServices: [UUID_HR_SERVICE, UUID_BAT_SERVICE, UUID_DEVINFO_SERVICE, UUID_CHILEAF_SERVICE]
+          optionalServices: [UUID_HR_SERVICE, UUID_BAT_SERVICE, UUID_DEVINFO_SERVICE, UUID_CHILEAF_SERVICE, UUID_RSC_SERVICE]
         });
         await attachBleDeviceToLive(device);
       } catch (err) {
@@ -1628,7 +1655,7 @@
       if (!allowPrompt) return false;
 
       const extraUuid = (document.getElementById('gattExtraUuidInput')?.value || '').trim();
-      const optServices = [UUID_HR_SERVICE, UUID_BAT_SERVICE, UUID_DEVINFO_SERVICE, UUID_CHILEAF_SERVICE, 0x1800];
+      const optServices = [UUID_HR_SERVICE, UUID_BAT_SERVICE, UUID_DEVINFO_SERVICE, UUID_CHILEAF_SERVICE, UUID_RSC_SERVICE, 0x1800];
       if (extraUuid) optServices.push(extraUuid);
 
       appendCl831Log('Öffne BLE-Auswahldialog…');
