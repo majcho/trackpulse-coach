@@ -746,6 +746,10 @@
         </div>
 
         <div id="cl831SessionsList" style="max-height:230px; overflow-y:auto; margin-bottom:8px;"></div>
+        <div class="btn-row" style="margin-bottom:6px;">
+          <button class="btn btn-accent btn-sm" onclick="showRrStatus()">🫀 RR-Status ins Log</button>
+          <button class="btn btn-accent btn-sm" onclick="exportRrCsv()">⬇️ RR-Daten (CSV)</button>
+        </div>
         <div id="cl831LogOutput" class="log-box"></div>
       </div>
     </div>
@@ -1316,6 +1320,49 @@
     /* =========================================================================
        5. BLUETOOTH (WEB BLE) & DEMO-MODUS
     ========================================================================= */
+    // RR-Intervalle (Flag-Bit 4 im 0x2A37-Paket, Einheit 1/1024 s) -> ms. Nicht persistent; Export als CSV.
+    const rrStore = {};   // sensorName -> { rows: [[epochMs, rrMs], ...], flags: { '0x10': count }, raw: [hex, ...] }
+    function parseRrMs(dv) {
+      const flags = dv.getUint8(0);
+      if (!(flags & 0x10)) return [];
+      let off = 1 + ((flags & 0x01) ? 2 : 1) + ((flags & 0x08) ? 2 : 0);
+      const out = [];
+      for (; off + 1 < dv.byteLength; off += 2) out.push(Math.round(dv.getUint16(off, true) * 1000 / 1024));
+      return out;
+    }
+    function recordRr(sensorName, dv) {
+      const st = rrStore[sensorName] || (rrStore[sensorName] = { rows: [], flags: {}, raw: [] });
+      const fk = '0x' + dv.getUint8(0).toString(16).padStart(2, '0');
+      st.flags[fk] = (st.flags[fk] || 0) + 1;
+      if (st.raw.length < 5) st.raw.push(bytesToHex(new Uint8Array(dv.buffer)));   // erste Rohpakete zur Diagnose
+      const now = Date.now();
+      parseRrMs(dv).forEach(rr => { if (rr > 250 && rr < 2500) st.rows.push([now, rr]); });
+      if (st.rows.length > 50000) st.rows.splice(0, st.rows.length - 50000);
+    }
+    function rmssd(rows) {
+      if (rows.length < 3) return '';
+      let sum = 0;
+      for (let i = 1; i < rows.length; i++) sum += Math.pow(rows[i][1] - rows[i - 1][1], 2);
+      return Math.round(Math.sqrt(sum / (rows.length - 1)) * 10) / 10;
+    }
+    function exportRrCsv() {
+      const names = Object.keys(rrStore).filter(n => rrStore[n].rows.length);
+      if (!names.length) { showToast('Keine RR-Daten: Band sendet keine RR im Live-Paket (siehe Log) oder keine Live-Verbindung.'); return; }
+      names.forEach(n => {
+        const csv = 'Zeit_ms;RR_ms\n' + rrStore[n].rows.map(r => r.join(';')).join('\n');
+        triggerDownload('RR_' + n + '_' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.csv', csv, 'text/csv');
+      });
+    }
+    function showRrStatus() {
+      const names = Object.keys(rrStore);
+      if (!names.length) { showToast('Noch keine Live-Pakete empfangen (Band per Live-Verbindung koppeln).'); return; }
+      names.forEach(n => {
+        const st = rrStore[n];
+        appendCl831Log('RR ' + n + ': ' + st.rows.length + ' Intervalle · RMSSD ' + (rmssd(st.rows) || '–') + ' ms · Flags ' + JSON.stringify(st.flags) + ' · Roh: ' + st.raw.join(' | '));
+      });
+      showToast('RR-Status steht im CL831-Log.');
+    }
+
     function parseHeartRateValue(dataView) {
       const flags = dataView.getUint8(0);
       const is16Bit = (flags & 0x01) !== 0;
@@ -1384,6 +1431,7 @@
 
       hrChar.addEventListener('characteristicvaluechanged', (ev) => {
         const bpm = parseHeartRateValue(ev.target.value);
+        recordRr(sensorName, ev.target.value);
         if (bpm > 25 && bpm < 240) {
           athleteObj.bpm = bpm;
           athleteObj.hrSamples.push(bpm);
@@ -1738,7 +1786,7 @@
 
       const hexStr = bytesToHex(bytes);
       const isEnd = (bytes.length === 8 && bytes[3] === 0xff && bytes[4] === 0xff);
-      appendCl831Log('RX (aae28f01): ' + hexStr + ' | cmd=0x' + cmd.toString(16).padStart(2, '0') + (isEnd ? ' [END]' : ''));
+      appendCl831Log('RX (aae28f01): ' + hexStr + ' | cmd=0x' + cmd.toString(16).padStart(2, '0') + (isEnd ? ' [END]' : '') + (cmd === 0x24 ? ' [RR/HRV-Antwort, Rohframe]' : ''));
 
       if (cmd === 0x21 && !isEnd) {
         const found = parse0x21FrameTimestamps(bytes);
