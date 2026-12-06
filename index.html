@@ -763,6 +763,7 @@
     const KNOWN_SENSORS = ['sPulse06261847', 'sPulse06260291', 'sPulse06261825'];
     const MIN_SESSION_DURATION_SEC = 60;
     const MIN_SESSION_AVG_HR_BPM = 120; // Ignoriert Ø Puls < 120 BPM
+    const SYNC_START_DATE = '03.12.2026'; // Einheiten davor werden überall ignoriert
 
     const UUID_HR_SERVICE = 0x180d;
     const UUID_HR_CHAR = 0x2a37;
@@ -914,6 +915,11 @@
         return { ok: false, reason: 'hr', detail: 'Ø Puls < 120 BPM (' + avgHr + ' BPM)' };
       }
       return { ok: true, reason: '' };
+    }
+
+    function isBeforeSyncStart(dateStr) {
+      const ms = parseGermanDateTimeToMs(dateStr, '00:00');
+      return ms > 0 && ms < parseGermanDateTimeToMs(SYNC_START_DATE, '00:00');
     }
 
     function makeDateTimeKey(dateStr, timeStr) {
@@ -1736,7 +1742,7 @@
 
       if (cmd === 0x21 && !isEnd) {
         const found = parse0x21FrameTimestamps(bytes);
-        found.forEach(item => {
+        found.filter(item => !isBeforeSyncStart(item.dateStr)).forEach(item => {
           if (!gattState.foundTimestamps.some(x => x.tsSec === item.tsSec)) {
             gattState.foundTimestamps.push(item);
           }
@@ -2159,7 +2165,7 @@
         }
       });
 
-      return Array.from(sessionsMap.values()).sort((a, b) => b.tsSec - a.tsSec);
+      return Array.from(sessionsMap.values()).filter(it => !isBeforeSyncStart(it.dateStr)).sort((a, b) => b.tsSec - a.tsSec);
     }
 
     function analyzePastedCl831Log() {
@@ -2345,6 +2351,7 @@
       let skippedDur = 0;
       let skippedHr = 0;
       const entries = appState.history.filter(h => {
+        if (isBeforeSyncStart(h.date)) return false;
         if (sensorFilter !== 'ALL' && h.sensor !== sensorFilter) return false;
         if (onlyNew && isKeyInSheets(h.sensor, h.date, h.time)) return false;
         const check = useFilter ? checkSessionQualityFilter(h) : { ok: true };
@@ -2455,7 +2462,7 @@
           const mappedProf = getAthleteForSensor(sensorName);
 
           rows.forEach(r => {
-            if (!r || !r.date) return;
+            if (!r || !r.date || isBeforeSyncStart(String(r.date).trim())) return;
             const dateStr = String(r.date).trim();
             const timeStr = String(r.time || '').trim().slice(0, 5);
             const key = makeDateTimeKey(dateStr, timeStr);
