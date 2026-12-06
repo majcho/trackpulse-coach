@@ -70,7 +70,7 @@ trackpulse-coach/
 ### Google Apps Script (Direkt-Sync)
 1. In der Google-Tabelle **TrackPulseCoach** unter **Erweiterungen → Apps Script** das Skript mit `doGet()` und `doPost()` einfügen.
 2. Über **Bereitstellen → Bereitstellungen verwalten** als **Web-App** (*Ausführen als: Ich*, *Zugriff: Jeder*) bereitstellen und die Google-Sheets-/Drive-Freigabe bestätigen.
-3. Die Web-App-URL (`https://script.google.com/macros/s/.../exec`) ist als Standard in der App hinterlegt und kann im Tab **Historie** jederzeit angepasst werden.
+3. Die Web-App-URL wird **nicht** im Code gespeichert, sondern einmalig im Tab **Historie** eingetragen (bleibt lokal im Browser). Empfohlen mit geheimem Token: `https://script.google.com/macros/s/.../exec?token=DEIN_TOKEN`; das Skript prüft in `doGet`/`doPost` `e.parameter.token` und lehnt sonst ab.
 
 ---
 

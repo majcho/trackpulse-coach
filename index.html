@@ -500,14 +500,6 @@
             </div>
             <input type="number" id="customDistanceInput" value="400" min="50" step="50" style="margin-top:6px;" onchange="setTotalDistance(Number(this.value) || 400, null)" />
           </div>
-          <div>
-            <div class="muted" style="font-weight:700; text-transform:uppercase; font-size:0.75rem;">Split-Abschnitt</div>
-            <div class="pill-group" id="splitPresetGroup">
-              <button class="pill" onclick="setSplitDistance(100, this)">100 m</button>
-              <button class="pill active" onclick="setSplitDistance(200, this)">200 m</button>
-              <button class="pill" onclick="setSplitDistance(400, this)">400 m</button>
-            </div>
-          </div>
         </div>
       </div>
 
@@ -609,7 +601,7 @@
         <div style="background:var(--bg-input); border:1px solid var(--border); border-radius:10px; padding:10px; margin-bottom:10px;">
           <label class="muted" style="display:block; margin-bottom:4px; font-weight:700;">🚀 Direkt-Übertragung (Google Apps Script Web-App-URL):</label>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <input type="text" id="sheetsWebAppUrlInput" style="flex:1; min-width:200px;" value="https://script.google.com/macros/s/AKfycbz1KV0G3P4RTVk1kd_HTOxZIawt8LWIosUnAajcH-8q9zyOtRZUnH1w95XJHWKg8i12/exec" placeholder="https://script.google.com/macros/s/.../exec" onchange="saveSheetsWebAppUrl(this.value)" />
+            <input type="text" id="sheetsWebAppUrlInput" style="flex:1; min-width:200px;" placeholder="https://script.google.com/macros/s/.../exec?token=..." onchange="saveSheetsWebAppUrl(this.value)" />
             <button class="btn btn-accent" id="btnSendDirectSheets" onclick="sendDirectToGoogleSheets()">🚀 Direkt an Google Sheets senden</button>
           </div>
         </div>
@@ -768,7 +760,6 @@
     ========================================================================= */
     const STORAGE_KEY = 'trackpulse_coach_v10_state';
     const KNOWN_SENSORS = ['sPulse06261847', 'sPulse06260291', 'sPulse06261825'];
-    const DEFAULT_SHEETS_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbz1KV0G3P4RTVk1kd_HTOxZIawt8LWIosUnAajcH-8q9zyOtRZUnH1w95XJHWKg8i12/exec';
     const MIN_SESSION_DURATION_SEC = 60;
     const MIN_SESSION_AVG_HR_BPM = 100; // Ignoriert Ø Puls <= 100 BPM
 
@@ -786,25 +777,12 @@
     const appState = {
       theme: 'dark',
       profiles: [],
-      sensorMapping: {
-        sPulse06261847: '',
-        sPulse06260291: '',
-        sPulse06261825: ''
-      },
+      sensorMapping: Object.fromEntries(KNOWN_SENSORS.map(s => [s, ''])),
       autoAssignLast3: true,
       history: [],
-      sheetsRefs: {
-        sPulse06261847: [],
-        sPulse06260291: [],
-        sPulse06261825: []
-      },
-      sheetsIncompleteRefs: {
-        sPulse06261847: [],
-        sPulse06260291: [],
-        sPulse06261825: []
-      },
-      sheetsWebAppUrl: DEFAULT_SHEETS_WEBAPP_URL,
-      knownDeviceIds: []
+      sheetsRefs: Object.fromEntries(KNOWN_SENSORS.map(s => [s, []])),
+      sheetsIncompleteRefs: Object.fromEntries(KNOWN_SENSORS.map(s => [s, []])),
+      sheetsWebAppUrl: ''
     };
 
     // Live-Athleten (nicht persistent, aktive Sitzung)
@@ -819,8 +797,7 @@
       elapsedMs: 0,
       rafId: null,
       startMode: 'mass',
-      totalDistance: 400,
-      splitDistance: 200
+      totalDistance: 400
     };
 
     // GATT-Diagnose & CL831 State
@@ -943,6 +920,9 @@
       return d + '|' + t;
     }
 
+    const avgOf = arr => arr.length ? Math.round(arr.reduce((s, v) => s + v, 0) / arr.length) : '';
+    const u32 = (b, i) => ((b[i] << 24) >>> 0) + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3];
+
     function bytesToHex(bytes) {
       return Array.from(bytes).map(b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
     }
@@ -955,28 +935,29 @@
       }
     }
 
+    function applyState(parsed) {
+      if (parsed && typeof parsed === 'object') {
+        if (parsed.theme) appState.theme = parsed.theme === 'sunlight' ? 'sunlight' : 'dark';
+        if (Array.isArray(parsed.profiles)) appState.profiles = parsed.profiles;
+        if (parsed.sensorMapping && typeof parsed.sensorMapping === 'object') {
+          appState.sensorMapping = Object.assign({}, appState.sensorMapping, parsed.sensorMapping);
+        }
+        if (typeof parsed.autoAssignLast3 === 'boolean') appState.autoAssignLast3 = parsed.autoAssignLast3;
+        if (Array.isArray(parsed.history)) appState.history = parsed.history;
+        if (parsed.sheetsRefs && typeof parsed.sheetsRefs === 'object') {
+          appState.sheetsRefs = Object.assign({}, appState.sheetsRefs, parsed.sheetsRefs);
+        }
+        if (parsed.sheetsIncompleteRefs && typeof parsed.sheetsIncompleteRefs === 'object') {
+          appState.sheetsIncompleteRefs = Object.assign({}, appState.sheetsIncompleteRefs, parsed.sheetsIncompleteRefs);
+        }
+        if (typeof parsed.sheetsWebAppUrl === 'string' && parsed.sheetsWebAppUrl.trim()) appState.sheetsWebAppUrl = parsed.sheetsWebAppUrl.trim();
+      }
+    }
+
     function loadState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return;
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') {
-          if (parsed.theme === 'sunlight') appState.theme = 'sunlight';
-          if (Array.isArray(parsed.profiles)) appState.profiles = parsed.profiles;
-          if (parsed.sensorMapping && typeof parsed.sensorMapping === 'object') {
-            appState.sensorMapping = Object.assign({}, appState.sensorMapping, parsed.sensorMapping);
-          }
-          if (typeof parsed.autoAssignLast3 === 'boolean') appState.autoAssignLast3 = parsed.autoAssignLast3;
-          if (Array.isArray(parsed.history)) appState.history = parsed.history;
-          if (parsed.sheetsRefs && typeof parsed.sheetsRefs === 'object') {
-            appState.sheetsRefs = Object.assign({}, appState.sheetsRefs, parsed.sheetsRefs);
-          }
-          if (parsed.sheetsIncompleteRefs && typeof parsed.sheetsIncompleteRefs === 'object') {
-            appState.sheetsIncompleteRefs = Object.assign({}, appState.sheetsIncompleteRefs, parsed.sheetsIncompleteRefs);
-          }
-          if (typeof parsed.sheetsWebAppUrl === 'string' && parsed.sheetsWebAppUrl.trim()) appState.sheetsWebAppUrl = parsed.sheetsWebAppUrl.trim();
-          if (Array.isArray(parsed.knownDeviceIds)) appState.knownDeviceIds = parsed.knownDeviceIds;
-        }
+        if (raw) applyState(JSON.parse(raw));
       } catch (e) {
         console.warn('State laden fehlgeschlagen:', e);
       }
@@ -1009,7 +990,7 @@
 
     function isKeyIncompleteInSheets(sensorName, dateStr, timeStr) {
       const key = makeDateTimeKey(dateStr, timeStr);
-      const list = (appState.sheetsIncompleteRefs && appState.sheetsIncompleteRefs[sensorName]) || [];
+      const list = appState.sheetsIncompleteRefs[sensorName] || [];
       return list.includes(key);
     }
 
@@ -1173,12 +1154,6 @@
       if (btnEl) btnEl.classList.add('active');
     }
 
-    function setSplitDistance(dist, btnEl) {
-      sw.splitDistance = dist;
-      document.querySelectorAll('#splitPresetGroup .pill').forEach(p => p.classList.remove('active'));
-      if (btnEl) btnEl.classList.add('active');
-    }
-
     function toggleAthleteRun(id) {
       const a = activeAthletes.find(x => x.id === id);
       if (!a) return;
@@ -1213,6 +1188,28 @@
       updateBadges();
     }
 
+    function liveInfo(a) {
+      const prof = getAthleteForSensor(a.sensorName);
+      const n = a.hrSamples.length;
+      return {
+        bpm: a.bpm || '–',
+        zone: computeHrZone(a.bpm, prof ? prof.maxHr : 195),
+        stats: 'Ø ' + (avgOf(a.hrSamples) || '–') + ' · Max ' + (n ? Math.max(...a.hrSamples) : '–') + ' bpm · Akku ' + (a.battery != null ? a.battery + '%' : '–')
+      };
+    }
+
+    // Nur Texte der einen Karte ersetzen: ein Neuaufbau pro Pulswert verschluckt Taps auf ▶/Split.
+    function updateAthleteLive(a) {
+      const bpmEl = document.getElementById('athBpm_' + a.id);
+      if (!bpmEl) { renderAthletesGrid(); return; }
+      const live = liveInfo(a);
+      bpmEl.textContent = live.bpm;
+      const zoneEl = document.getElementById('athZone_' + a.id);
+      zoneEl.className = 'zone-badge ' + live.zone.cls;
+      zoneEl.textContent = live.zone.label;
+      document.getElementById('athStats_' + a.id).textContent = live.stats;
+    }
+
     function renderAthletesGrid() {
       const grid = document.getElementById('athletesGrid');
       const empty = document.getElementById('athletesEmptyState');
@@ -1229,11 +1226,7 @@
       grid.innerHTML = activeAthletes.map(a => {
         const mappedProf = getAthleteForSensor(a.sensorName);
         const displayName = mappedProf ? mappedProf.name : a.displayName;
-        const maxHr = mappedProf ? mappedProf.maxHr : 195;
-        const zone = computeHrZone(a.bpm, maxHr);
-        const avg = a.hrSamples.length ? Math.round(a.hrSamples.reduce((s, v) => s + v, 0) / a.hrSamples.length) : '–';
-        const max = a.hrSamples.length ? Math.max(...a.hrSamples) : '–';
-        const batTxt = a.battery != null ? (a.battery + '%') : '–';
+        const live = liveInfo(a);
         const timeStr = formatStopwatchMs(a.running ? (performance.now() - a.runStart) : a.elapsedMs);
         const splitsTxt = a.splits.length ? ('Splits: ' + a.splits.map((s, i) => '#' + (i + 1) + ' ' + formatStopwatchMs(s)).join(' · ')) : '';
 
@@ -1246,10 +1239,10 @@
             '<button class="btn btn-sm" onclick="removeActiveAthlete(\'' + escapeHtml(a.id) + '\')">✕</button>' +
           '</div>' +
           '<div class="hr-big">' +
-            '<div><span class="bpm-val">' + (a.bpm ? a.bpm : '–') + '</span> <span class="muted">BPM</span></div>' +
-            '<span class="zone-badge ' + zone.cls + '">' + zone.label + '</span>' +
+            '<div><span class="bpm-val" id="athBpm_' + escapeHtml(a.id) + '">' + live.bpm + '</span> <span class="muted">BPM</span></div>' +
+            '<span class="zone-badge ' + live.zone.cls + '" id="athZone_' + escapeHtml(a.id) + '">' + live.zone.label + '</span>' +
           '</div>' +
-          '<div class="muted">Ø ' + avg + ' · Max ' + max + ' bpm · Akku ' + batTxt + '</div>' +
+          '<div class="muted" id="athStats_' + escapeHtml(a.id) + '">' + live.stats + '</div>' +
           '<div style="display:flex; justify-content:space-between; align-items:center; background:var(--bg-input); padding:8px 10px; border-radius:10px; border:1px solid var(--border);">' +
             '<div><div class="muted" style="font-size:0.7rem;">LAUFZEIT</div><div id="athTime_' + escapeHtml(a.id) + '" style="font-family:monospace; font-weight:800; font-size:1.15rem;">' + timeStr + '</div></div>' +
             '<div class="btn-row">' +
@@ -1278,7 +1271,7 @@
         const mappedProf = getAthleteForSensor(a.sensorName);
         const durMs = a.running ? (performance.now() - a.runStart) : (a.elapsedMs || sw.elapsedMs);
         const samples = a.hrSamples.slice();
-        const avgHr = samples.length ? Math.round(samples.reduce((s, v) => s + v, 0) / samples.length) : '';
+        const avgHr = avgOf(samples);
         const maxHr = samples.length ? Math.max(...samples) : '';
         const minHr = samples.length ? Math.min(...samples) : '';
         const noteParts = [];
@@ -1366,18 +1359,13 @@
           athleteObj.bpm = bpm;
           athleteObj.hrSamples.push(bpm);
           if (athleteObj.hrSamples.length > 7200) athleteObj.hrSamples.shift();
-          renderAthletesGrid();
+          updateAthleteLive(athleteObj);
         }
       });
 
       device.addEventListener('gattserverdisconnected', () => {
         showToast('Verbindung zu ' + sensorName + ' getrennt.');
       });
-
-      if (!appState.knownDeviceIds.includes(device.id)) {
-        appState.knownDeviceIds.push(device.id);
-        saveState();
-      }
 
       activeAthletes.push(athleteObj);
       renderAthletesGrid();
@@ -1466,8 +1454,8 @@
           const delta = Math.floor(Math.random() * 7) - 3;
           a.bpm = Math.max(105, Math.min(194, a.bpm + delta));
           a.hrSamples.push(a.bpm);
+          updateAthleteLive(a);
         });
-        renderAthletesGrid();
       }, 1000);
 
       renderAthletesGrid();
@@ -1660,12 +1648,8 @@
     async function copyGattReport() {
       const full = (gattState.reportText ? gattState.reportText + '\n\n' : '') +
         '=== CL831 Speicher-Test Log (Chileaf aae28f00) ===\n' + gattState.logLines.join('\n');
-      try {
-        await navigator.clipboard.writeText(full);
-        showToast('📋 Diagnose-Bericht & CL831-Log kopiert!');
-      } catch (e) {
-        showToast('Kopieren fehlgeschlagen – bitte manuell markieren.');
-      }
+      const res = await copyTextWithFallback(full);
+      showToast(res.ok ? '📋 Diagnose-Bericht & CL831-Log kopiert!' : 'Kopieren fehlgeschlagen – bitte manuell markieren.');
     }
 
     function parse0x21FrameTimestamps(bytes) {
@@ -1677,7 +1661,7 @@
       }
       const res = [];
       for (let i = 3; i + 3 < bytes.length - 1; i += 4) {
-        const tsSec = ((bytes[i] << 24) >>> 0) + (bytes[i + 1] << 16) + (bytes[i + 2] << 8) + bytes[i + 3];
+        const tsSec = u32(bytes, i);
         if (tsSec === 0 || tsSec === 0xffffffff) continue;
         const d = new Date(tsSec * 1000);
         res.push({
@@ -1867,7 +1851,7 @@
       const timeStr = formatTimeDE(d);
       const mappedProf = getAthleteForSensor(sensorName);
       const hasSamples = samples && samples.length > 0;
-      const avgHr = hasSamples ? Math.round(samples.reduce((s, v) => s + v, 0) / samples.length) : '';
+      const avgHr = avgOf(samples);
       const maxHr = hasSamples ? Math.max(...samples) : '';
       const minHr = hasSamples ? Math.min(...samples) : '';
 
@@ -1912,7 +1896,7 @@
           appendCl831Log('⚠️ Leerer Puffer (0 Puls-Bytes) für TS ' + tsSec);
           showToast('⚠️ Leerer Puffer (0 Puls-Bytes) für diese Einheit.');
         } else {
-          const avgHr = Math.round(samples.reduce((s, v) => s + v, 0) / samples.length);
+          const avgHr = avgOf(samples);
           const filterRes = isQualityFilterEnabled() ? checkSessionQualityFilter({ samplesCount: samples.length, avgHr: avgHr }) : { ok: true };
           if (!filterRes.ok) {
             appendCl831Log('⏭ Übersprungen (Filter: ' + filterRes.detail + ') für TS ' + tsSec);
@@ -1972,7 +1956,7 @@
 
           const samples = await request0x22Samples(item.tsSec);
           if (samples.length > 0) {
-            const avgHr = Math.round(samples.reduce((s, v) => s + v, 0) / samples.length);
+            const avgHr = avgOf(samples);
             const filterRes = useFilter ? checkSessionQualityFilter({ samplesCount: samples.length, avgHr: avgHr }) : { ok: true };
             if (!filterRes.ok) {
               if (filterRes.reason === 'duration') skippedDur++; else skippedHr++;
@@ -2116,7 +2100,7 @@
           // Prüfen, ob Header ein echter Zeitstempel (Byte 3 != 0x00) oder Folge-Frame (00 00 00 Seq) ist
           const isFollowUp = (bytes[3] === 0x00 && bytes[4] === 0x00 && bytes[5] === 0x00);
           if (!isFollowUp) {
-            const tsSec = ((bytes[3] << 24) >>> 0) + (bytes[4] << 16) + (bytes[5] << 8) + bytes[6];
+            const tsSec = u32(bytes, 3);
             if (tsSec > 1500000000) {
               current0x22Ts = tsSec;
               if (!sessionsMap.has(tsSec)) {
@@ -2199,7 +2183,7 @@
         const alreadyThere = isKeyInSheets(sensor, it.dateStr, it.timeStr) || isKeyInHistory(sensor, it.dateStr, it.timeStr);
         if (onlyNew && alreadyThere) return;
         if (useFilter) {
-          const avgHr = it.samples.length ? Math.round(it.samples.reduce((s, v) => s + v, 0) / it.samples.length) : 0;
+          const avgHr = avgOf(it.samples) || 0;
           const filterRes = checkSessionQualityFilter({ samplesCount: it.samples.length, avgHr: avgHr });
           if (!filterRes.ok) {
             if (filterRes.reason === 'duration') skippedDur++; else skippedHr++;
@@ -2288,7 +2272,7 @@
           ? '<span class="tag tag-warn">⌚ ' + escapeHtml(h.source) + '</span>'
           : '<span class="tag tag-neutral">⏱ ' + escapeHtml(h.source || 'Stoppuhr') + '</span>';
         const prof = getAthleteForSensor(h.sensor);
-        const athTxt = prof ? prof.name : (h.athleteName || '');
+        const athTxt = h.athleteName || (prof ? prof.name : '');
 
         return '<div class="history-item">' +
           '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">' +
@@ -2316,33 +2300,47 @@
     function buildSheetsRowsForSensor(sensorFilter, onlyNew) {
       const header = ['Datum', 'Uhrzeit', 'Quelle', 'Einheit / Titel', 'Dauer', 'Distanz (m)', 'Ø Puls (BPM)', 'Max Puls (BPM)', 'Min Puls (BPM)', 'Messpunkte', 'Notizen'];
       const useFilter = isQualityFilterEnabled();
-      const filtered = appState.history.filter(h => {
+      const num = v => (v !== '' && v != null ? Number(v) : '');
+      let skippedDur = 0;
+      let skippedHr = 0;
+      const entries = appState.history.filter(h => {
         if (sensorFilter !== 'ALL' && h.sensor !== sensorFilter) return false;
         if (onlyNew && isKeyInSheets(h.sensor, h.date, h.time)) return false;
-        if (useFilter && !checkSessionQualityFilter(h).ok) return false;
+        const check = useFilter ? checkSessionQualityFilter(h) : { ok: true };
+        if (!check.ok) {
+          if (check.reason === 'duration') skippedDur++; else skippedHr++;
+          return false;
+        }
         return true;
       });
-      const rows = filtered.map(h => {
-        const prof = getAthleteForSensor(h.sensor);
+      const rows = entries.map(h => {
+        const athName = getEntryAthleteName(h);
         let note = h.notes || '';
-        if (prof && !note.includes(prof.name)) {
-          note = note ? (prof.name + ' | ' + note) : ('Athlet: ' + prof.name);
+        if (athName && !note.includes(athName)) {
+          note = note ? (athName + ' | ' + note) : ('Athlet: ' + athName);
         }
+        const durSec = parseDurationToSeconds(h.duration);
         return [
           h.date || '',
           h.time || '',
           h.source || '',
           h.title || '',
-          h.duration || '',
-          h.distance !== '' && h.distance != null ? String(h.distance) : '',
-          h.avgHr !== '' && h.avgHr != null ? String(h.avgHr) : '',
-          h.maxHr !== '' && h.maxHr != null ? String(h.maxHr) : '',
-          h.minHr !== '' && h.minHr != null ? String(h.minHr) : '',
-          h.samplesCount ? String(h.samplesCount) : '',
+          durSec > 0 ? formatDurationSec(durSec) : (h.duration || ''),
+          num(h.distance),
+          num(h.avgHr),
+          num(h.maxHr),
+          num(h.minHr),
+          h.samplesCount ? Number(h.samplesCount) : '',
           note
         ];
       });
-      return { header: header, rows: rows };
+      return { header: header, rows: rows, entries: entries, skippedDur: skippedDur, skippedHr: skippedHr };
+    }
+
+    // Gespeicherter Name zuerst: die Sensor-Zuordnung kann sich seit der Einheit geändert haben.
+    function getEntryAthleteName(h) {
+      const prof = getAthleteForSensor(h.sensor);
+      return h.athleteName || (prof ? prof.name : '');
     }
 
     function saveSheetsWebAppUrl(val) {
@@ -2355,7 +2353,7 @@
 
     async function syncFromGoogleSheets(isAuto) {
       const urlInp = document.getElementById('sheetsWebAppUrlInput');
-      const url = (urlInp && urlInp.value.trim()) ? urlInp.value.trim() : (appState.sheetsWebAppUrl || DEFAULT_SHEETS_WEBAPP_URL);
+      const url = (urlInp && urlInp.value.trim()) ? urlInp.value.trim() : appState.sheetsWebAppUrl;
       const badge = document.getElementById('globalSheetsSyncBadge');
       const btn = document.getElementById('btnSyncSheetsNow');
 
@@ -2463,7 +2461,6 @@
           });
 
           appState.sheetsRefs[sensorName] = Array.from(completeSet);
-          if (!appState.sheetsIncompleteRefs) appState.sheetsIncompleteRefs = {};
           appState.sheetsIncompleteRefs[sensorName] = Array.from(incompleteSet);
         });
 
@@ -2504,7 +2501,7 @@
 
     async function sendDirectToGoogleSheets() {
       const urlInp = document.getElementById('sheetsWebAppUrlInput');
-      const url = (urlInp ? urlInp.value : appState.sheetsWebAppUrl || DEFAULT_SHEETS_WEBAPP_URL).trim();
+      const url = (urlInp ? urlInp.value : appState.sheetsWebAppUrl).trim();
       const fbBox = document.getElementById('exportFeedbackBox');
       const btn = document.getElementById('btnSendDirectSheets');
 
@@ -2525,27 +2522,10 @@
       const sensor = document.getElementById('exportSensorSelect')?.value || 'ALL';
       const onlyNew = document.getElementById('exportOnlyNewCheck')?.checked;
       const useFilter = isQualityFilterEnabled();
-
-      const candidates = appState.history.filter(h => {
-        if (sensor !== 'ALL' && h.sensor !== sensor) return false;
-        if (onlyNew && isKeyInSheets(h.sensor, h.date, h.time)) return false;
-        return true;
-      });
-
-      let skippedDur = 0;
-      let skippedHr = 0;
-      const filtered = [];
-      candidates.forEach(h => {
-        if (useFilter) {
-          const check = checkSessionQualityFilter(h);
-          if (!check.ok) {
-            if (check.reason === 'duration') skippedDur++;
-            else skippedHr++;
-            return;
-          }
-        }
-        filtered.push(h);
-      });
+      const data = buildSheetsRowsForSensor(sensor, onlyNew);
+      const filtered = data.entries;
+      const skippedDur = data.skippedDur;
+      const skippedHr = data.skippedHr;
 
       const skippedFilterLocal = skippedDur + skippedHr;
 
@@ -2567,34 +2547,14 @@
       // Nach Sensor gruppieren (inkl. optionaler 1-Hz-Rohdaten für das Google-Drive-CSV-Archiv)
       const bySensor = {};
       const rawArchives = [];
-      filtered.forEach(h => {
+      filtered.forEach((h, i) => {
         const sName = h.sensor || KNOWN_SENSORS[0];
         if (!bySensor[sName]) bySensor[sName] = [];
-        const prof = getAthleteForSensor(sName);
-        const athName = prof ? prof.name : (h.athleteName || 'Athlet');
-        let note = h.notes || '';
-        if (prof && !note.includes(prof.name)) {
-          note = note ? (prof.name + ' | ' + note) : ('Athlet: ' + prof.name);
-        }
-        const durSec = parseDurationToSeconds(h.duration);
-        const formattedDur = durSec > 0 ? formatDurationSec(durSec) : (h.duration || '');
-        bySensor[sName].push([
-          h.date || '',
-          h.time || '',
-          h.source || '',
-          h.title || '',
-          formattedDur,
-          h.distance !== '' && h.distance != null ? Number(h.distance) : '',
-          h.avgHr !== '' && h.avgHr != null ? Number(h.avgHr) : '',
-          h.maxHr !== '' && h.maxHr != null ? Number(h.maxHr) : '',
-          h.minHr !== '' && h.minHr != null ? Number(h.minHr) : '',
-          h.samplesCount ? Number(h.samplesCount) : '',
-          note
-        ]);
+        bySensor[sName].push(data.rows[i]);
         if (Array.isArray(h.samples) && h.samples.length > 0) {
           rawArchives.push({
             sensor: sName,
-            athlete: athName,
+            athlete: getEntryAthleteName(h) || 'Athlet',
             date: h.date || '',
             time: h.time || '',
             samples: h.samples
@@ -2616,14 +2576,13 @@
           // Gesendete Zeitstempel lokal als vollständig "In Sheets" markieren & aus incomplete entfernen
           Object.keys(bySensor).forEach(sName => {
             const set = new Set(appState.sheetsRefs[sName] || []);
-            const incSet = new Set((appState.sheetsIncompleteRefs && appState.sheetsIncompleteRefs[sName]) || []);
+            const incSet = new Set(appState.sheetsIncompleteRefs[sName] || []);
             bySensor[sName].forEach(r => {
               const k = makeDateTimeKey(r[0], r[1]);
               set.add(k);
               incSet.delete(k);
             });
             appState.sheetsRefs[sName] = Array.from(set);
-            if (!appState.sheetsIncompleteRefs) appState.sheetsIncompleteRefs = {};
             appState.sheetsIncompleteRefs[sName] = Array.from(incSet);
           });
           saveState();
@@ -2790,12 +2749,8 @@
     }
 
     function downloadAllSensorsCsv() {
-      const sensors = getAllKnownSensorNames();
-      let count = 0;
-      sensors.forEach((s, idx) => {
-        setTimeout(() => {
-          if (downloadSensorCsv(s)) count++;
-        }, idx * 300);
+      getAllKnownSensorNames().forEach((s, idx) => {
+        setTimeout(() => downloadSensorCsv(s), idx * 300);
       });
       showToast('📦 Starte CSV-Downloads für alle Sensoren mit Daten…');
     }
@@ -2922,16 +2877,17 @@
       const reader = new FileReader();
       reader.onload = () => {
         try {
-          const data = JSON.parse(String(reader.result || '{}'));
-          if (Array.isArray(data.profiles)) appState.profiles = data.profiles;
-          if (data.sensorMapping) appState.sensorMapping = Object.assign({}, appState.sensorMapping, data.sensorMapping);
-          if (Array.isArray(data.history)) appState.history = data.history;
-          if (data.sheetsRefs) appState.sheetsRefs = Object.assign({}, appState.sheetsRefs, data.sheetsRefs);
+          applyState(JSON.parse(String(reader.result || '{}')));
           saveState();
+          applyTheme();
+          const urlInp = document.getElementById('sheetsWebAppUrlInput');
+          if (urlInp) urlInp.value = appState.sheetsWebAppUrl;
           updateBadges();
           populateSensorDropdowns();
           renderProfilesTab();
           renderHistoryList();
+          renderAthletesGrid();
+          renderSheetsSyncStatus();
           showToast('✅ JSON-Backup erfolgreich importiert!');
         } catch (err) {
           showToast('Ungültige Backup-Datei: ' + err.message);
