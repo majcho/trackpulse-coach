@@ -798,6 +798,11 @@
         sPulse06260291: [],
         sPulse06261825: []
       },
+      sheetsIncompleteRefs: {
+        sPulse06261847: [],
+        sPulse06260291: [],
+        sPulse06261825: []
+      },
       sheetsWebAppUrl: DEFAULT_SHEETS_WEBAPP_URL,
       knownDeviceIds: []
     };
@@ -874,8 +879,7 @@
       const h = Math.floor(s / 3600);
       const m = Math.floor((s % 3600) / 60);
       const r = s % 60;
-      if (h > 0) return pad2(h) + ':' + pad2(m) + ':' + pad2(r);
-      return pad2(m) + ':' + pad2(r);
+      return pad2(h) + ':' + pad2(m) + ':' + pad2(r);
     }
 
     function formatDateDE(dateObj) {
@@ -967,6 +971,9 @@
           if (parsed.sheetsRefs && typeof parsed.sheetsRefs === 'object') {
             appState.sheetsRefs = Object.assign({}, appState.sheetsRefs, parsed.sheetsRefs);
           }
+          if (parsed.sheetsIncompleteRefs && typeof parsed.sheetsIncompleteRefs === 'object') {
+            appState.sheetsIncompleteRefs = Object.assign({}, appState.sheetsIncompleteRefs, parsed.sheetsIncompleteRefs);
+          }
           if (typeof parsed.sheetsWebAppUrl === 'string' && parsed.sheetsWebAppUrl.trim()) appState.sheetsWebAppUrl = parsed.sheetsWebAppUrl.trim();
           if (Array.isArray(parsed.knownDeviceIds)) appState.knownDeviceIds = parsed.knownDeviceIds;
         }
@@ -997,6 +1004,12 @@
     function isKeyInSheets(sensorName, dateStr, timeStr) {
       const key = makeDateTimeKey(dateStr, timeStr);
       const list = appState.sheetsRefs[sensorName] || [];
+      return list.includes(key);
+    }
+
+    function isKeyIncompleteInSheets(sensorName, dateStr, timeStr) {
+      const key = makeDateTimeKey(dateStr, timeStr);
+      const list = (appState.sheetsIncompleteRefs && appState.sheetsIncompleteRefs[sensorName]) || [];
       return list.includes(key);
     }
 
@@ -2265,9 +2278,12 @@
 
       container.innerHTML = items.map(h => {
         const inSheets = isKeyInSheets(h.sensor, h.date, h.time);
+        const incompInSheets = isKeyIncompleteInSheets(h.sensor, h.date, h.time);
         const statusTag = inSheets
           ? '<span class="tag tag-sheets">✅ In Sheets</span>'
-          : '<span class="tag tag-new">🆕 NEU</span>';
+          : (incompInSheets
+              ? '<span class="tag tag-warn">🔄 In Sheets (leer – Update senden)</span>'
+              : '<span class="tag tag-new">🆕 NEU</span>');
         const srcTag = String(h.source || '').includes('CL831')
           ? '<span class="tag tag-warn">⌚ ' + escapeHtml(h.source) + '</span>'
           : '<span class="tag tag-neutral">⏱ ' + escapeHtml(h.source || 'Stoppuhr') + '</span>';
@@ -2389,12 +2405,14 @@
           });
         }
 
-        // 2. Trainingsdaten aller Sensor-Tabs übernehmen & als "In Sheets" markieren
+        // 2. Trainingsdaten aller Sensor-Tabs übernehmen:
+        // Nur Zeilen MIT echten Pulsdaten als "In Sheets" markieren; leere 0x21-Platzhalter als "Update nötig" merken!
         let totalRows = 0;
         const sessionsBySensor = data.sessions || {};
         Object.keys(sessionsBySensor).forEach(sensorName => {
           const rows = Array.isArray(sessionsBySensor[sensorName]) ? sessionsBySensor[sensorName] : [];
-          const refSet = new Set();
+          const completeSet = new Set();
+          const incompleteSet = new Set();
           const mappedProf = getAthleteForSensor(sensorName);
 
           rows.forEach(r => {
@@ -2402,12 +2420,22 @@
             const dateStr = String(r.date).trim();
             const timeStr = String(r.time || '').trim().slice(0, 5);
             const key = makeDateTimeKey(dateStr, timeStr);
-            refSet.add(key);
+            const hasSheetHrData = (Number(r.avgHr) > 0) || (Number(r.samplesCount) > 0);
+            if (hasSheetHrData) {
+              completeSet.add(key);
+            } else {
+              incompleteSet.add(key);
+            }
             totalRows++;
 
             const existingIdx = appState.history.findIndex(h =>
               h.sensor === sensorName && makeDateTimeKey(h.date, h.time) === key
             );
+
+            // Wenn lokal bereits vollständige 0x22-Pulsdaten vorliegen, diese NICHT durch eine leere 0x21-Zeile aus Sheets überschreiben!
+            if (existingIdx >= 0 && !hasSheetHrData && (Number(appState.history[existingIdx].avgHr) > 0 || Number(appState.history[existingIdx].samplesCount) > 0)) {
+              return;
+            }
 
             const sheetEntry = {
               id: existingIdx >= 0 ? appState.history[existingIdx].id : ('gs_' + sensorName + '_' + dateStr + '_' + timeStr),
@@ -2434,7 +2462,9 @@
             }
           });
 
-          appState.sheetsRefs[sensorName] = Array.from(refSet);
+          appState.sheetsRefs[sensorName] = Array.from(completeSet);
+          if (!appState.sheetsIncompleteRefs) appState.sheetsIncompleteRefs = {};
+          appState.sheetsIncompleteRefs[sensorName] = Array.from(incompleteSet);
         });
 
         // Historie chronologisch sortieren (neueste zuerst)
@@ -2534,22 +2564,26 @@
         return;
       }
 
-      // Nach Sensor gruppieren, damit jeder Sensor in sein eigenes Tabellenblatt landet
+      // Nach Sensor gruppieren (inkl. optionaler 1-Hz-Rohdaten für das Google-Drive-CSV-Archiv)
       const bySensor = {};
+      const rawArchives = [];
       filtered.forEach(h => {
         const sName = h.sensor || KNOWN_SENSORS[0];
         if (!bySensor[sName]) bySensor[sName] = [];
         const prof = getAthleteForSensor(sName);
+        const athName = prof ? prof.name : (h.athleteName || 'Athlet');
         let note = h.notes || '';
         if (prof && !note.includes(prof.name)) {
           note = note ? (prof.name + ' | ' + note) : ('Athlet: ' + prof.name);
         }
+        const durSec = parseDurationToSeconds(h.duration);
+        const formattedDur = durSec > 0 ? formatDurationSec(durSec) : (h.duration || '');
         bySensor[sName].push([
           h.date || '',
           h.time || '',
           h.source || '',
           h.title || '',
-          h.duration || '',
+          formattedDur,
           h.distance !== '' && h.distance != null ? Number(h.distance) : '',
           h.avgHr !== '' && h.avgHr != null ? Number(h.avgHr) : '',
           h.maxHr !== '' && h.maxHr != null ? Number(h.maxHr) : '',
@@ -2557,6 +2591,15 @@
           h.samplesCount ? Number(h.samplesCount) : '',
           note
         ]);
+        if (Array.isArray(h.samples) && h.samples.length > 0) {
+          rawArchives.push({
+            sensor: sName,
+            athlete: athName,
+            date: h.date || '',
+            time: h.time || '',
+            samples: h.samples
+          });
+        }
       });
 
       if (btn) { btn.disabled = true; btn.textContent = '⏳ Sende an Google Sheets…'; }
@@ -2565,16 +2608,23 @@
         const resp = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ bySensor: bySensor, applyFilters: useFilter })
+          body: JSON.stringify({ bySensor: bySensor, rawArchives: rawArchives, applyFilters: useFilter })
         });
         const result = await resp.json();
 
         if (result && result.ok) {
-          // Gesendete Zeitstempel direkt lokal als "In Sheets" markieren
+          // Gesendete Zeitstempel lokal als vollständig "In Sheets" markieren & aus incomplete entfernen
           Object.keys(bySensor).forEach(sName => {
             const set = new Set(appState.sheetsRefs[sName] || []);
-            bySensor[sName].forEach(r => set.add(makeDateTimeKey(r[0], r[1])));
+            const incSet = new Set((appState.sheetsIncompleteRefs && appState.sheetsIncompleteRefs[sName]) || []);
+            bySensor[sName].forEach(r => {
+              const k = makeDateTimeKey(r[0], r[1]);
+              set.add(k);
+              incSet.delete(k);
+            });
             appState.sheetsRefs[sName] = Array.from(set);
+            if (!appState.sheetsIncompleteRefs) appState.sheetsIncompleteRefs = {};
+            appState.sheetsIncompleteRefs[sName] = Array.from(incSet);
           });
           saveState();
           renderSheetsSyncStatus();
@@ -2585,18 +2635,21 @@
           const totalFilterHr = skippedHr + (Number(result.filteredHr) || 0);
           const totalFiltered = totalFilterDur + totalFilterHr;
           const dupSkipped = Number(result.skipped) || 0;
+          const updatedCnt = Number(result.updated) || 0;
+          const driveCnt = Number(result.driveFilesCreated) || 0;
 
           const filterSummary = totalFiltered > 0
             ? (' · <b>' + totalFiltered + '</b> durch Filter übersprungen (&lt; 1 Min.: ' + totalFilterDur + ', Ø Puls ≤ 100 BPM: ' + totalFilterHr + ')')
             : '';
+          const driveSummary = driveCnt > 0 ? (' · <b>' + driveCnt + '</b> CSV-Datei(en) in Google Drive archiviert') : '';
 
-          showToast('✅ ' + result.added + ' Zeile(n) gesendet' + (totalFiltered > 0 ? (' · ' + totalFiltered + ' gefiltert') : '') + '!');
+          showToast('✅ ' + result.added + ' neu · ' + updatedCnt + ' aktualisiert' + (driveCnt > 0 ? (' · ' + driveCnt + ' Drive-CSV') : '') + '!');
           if (fbBox) {
             fbBox.style.display = 'block';
             fbBox.style.borderColor = '#16a34a';
             fbBox.innerHTML =
               '<div style="color:#4ade80; font-weight:800;">✅ Direkt-Übertragung erfolgreich!</div>' +
-              '<div style="margin-top:4px;"><b>' + result.added + '</b> neue Zeile(n) eingetragen · <b>' + dupSkipped + '</b> bereits vorhandene übersprungen' + filterSummary + '.</div>';
+              '<div style="margin-top:4px;"><b>' + result.added + '</b> neu eingetragen · <b>' + updatedCnt + '</b> leere 0x21-Zeilen aktualisiert · <b>' + dupSkipped + '</b> bereits vollständige übersprungen' + driveSummary + filterSummary + '.</div>';
           }
         } else {
           throw new Error((result && result.error) ? result.error : 'Unbekannte Antwort vom Skript');
