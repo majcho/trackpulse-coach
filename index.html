@@ -683,7 +683,10 @@
             ⬆️ JSON-Backup importieren
             <input type="file" id="jsonImportInput" accept=".json,application/json" style="display:none;" onchange="handleBackupImport(event)" />
           </label>
+          <button class="btn btn-success" id="btnCloudBackupSave" onclick="saveBackupToDrive()">☁️ JSON-Backup in Google Drive speichern</button>
+          <button class="btn btn-accent" id="btnCloudBackupLoad" onclick="loadBackupFromDrive()">☁️ JSON-Backup aus Google Drive laden</button>
         </div>
+        <div id="cloudBackupStatus" class="muted" style="margin-top:8px; font-size:0.84rem;"></div>
       </div>
     </section>
   </div>
@@ -3238,23 +3241,91 @@
       showToast('💾 JSON-Backup heruntergeladen.');
     }
 
+    function restoreBackup(parsed) {
+      applyState(parsed);
+      saveState();
+      applyTheme();
+      const urlInp = document.getElementById('sheetsWebAppUrlInput');
+      if (urlInp) urlInp.value = appState.sheetsWebAppUrl;
+      updateBadges();
+      populateSensorDropdowns();
+      renderProfilesTab();
+      renderHistoryList();
+      renderAthletesGrid();
+      renderSheetsSyncStatus();
+    }
+
+    // Cloud-Backup über dieselbe Web-App-URL (inkl. ?token=) wie der Sheets-Export.
+    function cloudBackupUrl(action) {
+      const url = String(appState.sheetsWebAppUrl || '').trim();
+      if (!url.startsWith('https://script.google.com/')) return '';
+      return action ? url + (url.includes('?') ? '&' : '?') + 'action=' + action : url;
+    }
+    function setCloudBackupStatus(html) {
+      const el = document.getElementById('cloudBackupStatus');
+      if (el) el.innerHTML = html;
+    }
+    async function saveBackupToDrive() {
+      const url = cloudBackupUrl('');
+      if (!url) { showToast('⚠️ Erst die Web-App-URL (mit ?token=) im Tab Historie eintragen.'); return; }
+      // URL mit Token bleibt lokal und landet nicht in der Drive-Datei.
+      const backup = Object.assign({}, appState, { sheetsWebAppUrl: '' });
+      const btn = document.getElementById('btnCloudBackupSave');
+      if (btn) btn.disabled = true;
+      setCloudBackupStatus('⏳ Speichere Backup in Google Drive…');
+      try {
+        const resp = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'saveBackup', backup: backup })
+        });
+        const r = await resp.json();
+        if (!r || !r.ok) throw new Error(r && r.error ? r.error : 'Unerwartete Antwort');
+        setCloudBackupStatus('✅ Gespeichert: <b>' + escapeHtml(r.fileName) + '</b>' + (r.snapshotName ? ' + ' + escapeHtml(r.snapshotName) : '') +
+          ' · ' + escapeHtml(r.savedAt || '') + ' · ' + appState.profiles.length + ' Profile · ' + appState.history.length + ' Einheiten');
+        showToast('☁️ Backup in Google Drive gespeichert.');
+      } catch (err) {
+        setCloudBackupStatus('❌ Speichern fehlgeschlagen: ' + escapeHtml(err.message) + ' (neue Script-Version bereitgestellt?)');
+        showToast('❌ Cloud-Backup fehlgeschlagen: ' + err.message);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+    async function loadBackupFromDrive() {
+      const url = cloudBackupUrl('getBackup');
+      if (!url) { showToast('⚠️ Erst die Web-App-URL (mit ?token=) im Tab Historie eintragen.'); return; }
+      const btn = document.getElementById('btnCloudBackupLoad');
+      if (btn) btn.disabled = true;
+      setCloudBackupStatus('⏳ Lade Backup aus Google Drive…');
+      try {
+        const resp = await fetch(url, { method: 'GET', cache: 'no-store' });
+        const r = await resp.json();
+        if (!r || !r.ok) throw new Error(r && r.error ? r.error : 'Unerwartete Antwort');
+        const b = r.backup || {};
+        const nP = Array.isArray(b.profiles) ? b.profiles.length : 0;
+        const nH = Array.isArray(b.history) ? b.history.length : 0;
+        if (!confirm('Backup vom ' + (r.updatedAt || '?') + ' laden (' + nP + ' Profile, ' + nH + ' Einheiten)?\n\nLokale Profile, Zuordnungen und Historie werden überschrieben.')) {
+          setCloudBackupStatus('Laden abgebrochen – lokale Daten unverändert.');
+          return;
+        }
+        restoreBackup(b);
+        setCloudBackupStatus('✅ Geladen: <b>' + escapeHtml(r.fileName) + '</b> · Stand ' + escapeHtml(r.updatedAt || '') + ' · ' + nP + ' Profile · ' + nH + ' Einheiten');
+        showToast('☁️ Backup aus Google Drive geladen.');
+      } catch (err) {
+        setCloudBackupStatus('❌ Laden fehlgeschlagen: ' + escapeHtml(err.message));
+        showToast('❌ Cloud-Backup laden fehlgeschlagen: ' + err.message);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
     function handleBackupImport(event) {
       const file = event.target.files && event.target.files[0];
       if (!file) return;
       const reader = new FileReader();
       reader.onload = () => {
         try {
-          applyState(JSON.parse(String(reader.result || '{}')));
-          saveState();
-          applyTheme();
-          const urlInp = document.getElementById('sheetsWebAppUrlInput');
-          if (urlInp) urlInp.value = appState.sheetsWebAppUrl;
-          updateBadges();
-          populateSensorDropdowns();
-          renderProfilesTab();
-          renderHistoryList();
-          renderAthletesGrid();
-          renderSheetsSyncStatus();
+          restoreBackup(JSON.parse(String(reader.result || '{}')));
           showToast('✅ JSON-Backup erfolgreich importiert!');
         } catch (err) {
           showToast('Ungültige Backup-Datei: ' + err.message);
