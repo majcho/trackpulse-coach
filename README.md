@@ -35,7 +35,7 @@ Die App arbeitet nach einer **speichersparenden 2-Ebenen-Architektur** für die 
 
 * **Automatischer Live-Abruf beim Start (`doGet`):** Lädt beim Öffnen der App automatisch vorhandene Einheiten und Athleten-Zuordnungen aus Google Sheets, markiert vollständige Einträge als `✅ In Sheets` und erkennt leere `0x21`-Platzhalter als `🔄 In Sheets (leer – Update senden)`.
 * **Direkt-Übertragung (`doPost`):** Sendet neue Einheiten per Klick auf **„🚀 Direkt an Google Sheets senden“** direkt in die passenden Sensor-Tabs, aktualisiert leere `0x21`-Zeilen und legt die 1-Hz-CSVs in Google Drive ab.
-* **Qualitätsfilter (Standard: aktiv):** Ignoriert beim Import und beim Export automatisch Kurztests mit **Dauer < 1 Minute (< 60 s / < 60 Messpunkte)** sowie Einheiten mit **Ø Puls ≤ 100 BPM**.
+* **Qualitätsfilter (Standard: aktiv):** Ignoriert beim Import und beim Export automatisch Kurztests mit **Dauer < 1 Minute (< 60 s / < 60 Messpunkte)** sowie Einheiten mit **Ø Puls < 120 BPM**.
 * **Fallback-Exporte:** TSV-Kopie für die Zwischenablage (mit 3-Stufen-Fallback, direkt ab Zelle `A12` einfügbar) sowie CSV-Download pro Sensor oder gesammelt.
 
 ### 4. Athleten-Profile, Sensor-Zuordnung & Backup

@@ -561,7 +561,7 @@
         <div style="margin-top:8px;">
           <label class="inline-check">
             <input type="checkbox" id="importFilterRulesCheck" checked onchange="syncFilterCheckboxes(this.checked)" />
-            Qualitätsfilter aktiv: Ignoriere Einheiten &lt; 1 Min. (&lt; 60 s) oder Ø Puls ≤ 100 BPM
+            Qualitätsfilter aktiv: Ignoriere Einheiten &lt; 1 Min. (&lt; 60 s) oder Ø Puls &lt; 120 BPM
           </label>
         </div>
         <div class="btn-row" style="margin-top:8px;">
@@ -594,7 +594,7 @@
             </label>
             <label class="inline-check">
               <input type="checkbox" id="exportFilterRulesCheck" checked onchange="syncFilterCheckboxes(this.checked)" />
-              Filter: Ignoriere Dauer &lt; 1 Min. &amp; Ø Puls ≤ 100 BPM
+              Filter: Ignoriere Dauer &lt; 1 Min. &amp; Ø Puls &lt; 120 BPM
             </label>
           </div>
         </div>
@@ -704,6 +704,7 @@
         <div class="muted" style="margin-bottom:8px;">RX: aae28f02 · TX: aae28f01 (optional aae21541/aae21542)</div>
 
         <div class="btn-row" style="margin-bottom:8px;">
+          <button class="btn btn-success btn-sm" onclick="cl831ImportAndSend()">⚡ Auslesen, importieren &amp; an Sheets senden</button>
           <button class="btn btn-warning btn-sm" onclick="runCl831MemoryQuery()">🧪 CL831 Speicher abfragen (Read-Only)</button>
           <button class="btn btn-primary btn-sm" onclick="setCl831UtcTime()">🕒 Uhrzeit setzen (UTC)</button>
           <button class="btn btn-sm" onclick="clearCl831Log()">🧹 Log leeren</button>
@@ -719,7 +720,7 @@
         <div style="margin-bottom:8px;">
           <label class="inline-check">
             <input type="checkbox" id="modalFilterRulesCheck" checked onchange="syncFilterCheckboxes(this.checked)" />
-            Import-Filter: Ignoriere Dauer &lt; 1 Min. (&lt; 60 Messpunkte) &amp; Ø Puls ≤ 100 BPM
+            Import-Filter: Ignoriere Dauer &lt; 1 Min. (&lt; 60 Messpunkte) &amp; Ø Puls &lt; 120 BPM
           </label>
         </div>
 
@@ -761,7 +762,7 @@
     const STORAGE_KEY = 'trackpulse_coach_v10_state';
     const KNOWN_SENSORS = ['sPulse06261847', 'sPulse06260291', 'sPulse06261825'];
     const MIN_SESSION_DURATION_SEC = 60;
-    const MIN_SESSION_AVG_HR_BPM = 100; // Ignoriert Ø Puls <= 100 BPM
+    const MIN_SESSION_AVG_HR_BPM = 120; // Ignoriert Ø Puls < 120 BPM
 
     const UUID_HR_SERVICE = 0x180d;
     const UUID_HR_CHAR = 0x2a37;
@@ -908,8 +909,8 @@
         return { ok: false, reason: 'duration', detail: 'Dauer < 1 Min. (' + effectiveSec + ' s)' };
       }
       const avgHr = Number(sessionObj.avgHr) || 0;
-      if (avgHr <= MIN_SESSION_AVG_HR_BPM) {
-        return { ok: false, reason: 'hr', detail: 'Ø Puls ≤ 100 BPM (' + avgHr + ' BPM)' };
+      if (avgHr < MIN_SESSION_AVG_HR_BPM) {
+        return { ok: false, reason: 'hr', detail: 'Ø Puls < 120 BPM (' + avgHr + ' BPM)' };
       }
       return { ok: true, reason: '' };
     }
@@ -1914,6 +1915,22 @@
       }
     }
 
+    // Weg A in einem Klick: 0x21-Liste lesen, neue Einheiten per 0x22 holen, senden, Band freigeben.
+    async function cl831ImportAndSend() {
+      await runCl831MemoryQuery();
+      if (gattState.foundTimestamps.length === 0) {
+        showToast('Keine Einheiten im Sensor gefunden.');
+        return;
+      }
+      const sensorName = (gattState.device && gattState.device.name) ? gattState.device.name : KNOWN_SENSORS[0];
+      await batchImportCl831Sessions(true);
+      if (gattState.batchAbort) return;
+      goToHistoryFromModal();
+      document.getElementById('exportSensorSelect').value = sensorName;
+      await sendDirectToGoogleSheets();
+      disconnectGattDevice();
+    }
+
     function abortCl831Batch() {
       gattState.batchAbort = true;
     }
@@ -1975,7 +1992,7 @@
         gattState.batchRunning = false;
         if (btnAbort) btnAbort.style.display = 'none';
         const skippedFilterTotal = skippedDur + skippedHr;
-        const summaryMsg = 'Fertig: ' + imported + ' importiert · ' + skippedFilterTotal + ' gefiltert (<1 Min.: ' + skippedDur + ', Ø ≤100: ' + skippedHr + ') · ' + emptySlots + ' leer.';
+        const summaryMsg = 'Fertig: ' + imported + ' importiert · ' + skippedFilterTotal + ' gefiltert (<1 Min.: ' + skippedDur + ', Ø <120: ' + skippedHr + ') · ' + emptySlots + ' leer.';
         if (pTxt) pTxt.textContent = summaryMsg;
         renderCl831SessionsList();
         renderHistoryList();
@@ -2197,7 +2214,7 @@
 
       analyzePastedCl831Log();
       renderHistoryList();
-      const skipTxt = (skippedDur + skippedHr) > 0 ? (' · ' + (skippedDur + skippedHr) + ' gefiltert (<1 Min.: ' + skippedDur + ', Ø ≤100: ' + skippedHr + ')') : '';
+      const skipTxt = (skippedDur + skippedHr) > 0 ? (' · ' + (skippedDur + skippedHr) + ' gefiltert (<1 Min.: ' + skippedDur + ', Ø <120: ' + skippedHr + ')') : '';
       showToast('📥 ' + imported + ' Einheit(en) importiert' + skipTxt);
     }
 
@@ -2532,7 +2549,7 @@
       if (filtered.length === 0) {
         let detailMsg = 'Prüfe die Sensor-Auswahl oder deaktiviere „Nur neue Einheiten exportieren“.';
         if (skippedFilterLocal > 0) {
-          detailMsg = '<b>' + skippedFilterLocal + '</b> Einheit(en) wurden wegen der Filterregeln übersprungen (Dauer &lt; 1 Min.: <b>' + skippedDur + '</b> · Ø Puls ≤ 100 BPM: <b>' + skippedHr + '</b>).';
+          detailMsg = '<b>' + skippedFilterLocal + '</b> Einheit(en) wurden wegen der Filterregeln übersprungen (Dauer &lt; 1 Min.: <b>' + skippedDur + '</b> · Ø Puls &lt; 120 BPM: <b>' + skippedHr + '</b>).';
         }
         showToast('⚠️ 0 Einheiten gesendet' + (skippedFilterLocal > 0 ? (' (' + skippedFilterLocal + ' durch Filter übersprungen)') : ''));
         if (fbBox) {
@@ -2598,7 +2615,7 @@
           const driveCnt = Number(result.driveFilesCreated) || 0;
 
           const filterSummary = totalFiltered > 0
-            ? (' · <b>' + totalFiltered + '</b> durch Filter übersprungen (&lt; 1 Min.: ' + totalFilterDur + ', Ø Puls ≤ 100 BPM: ' + totalFilterHr + ')')
+            ? (' · <b>' + totalFiltered + '</b> durch Filter übersprungen (&lt; 1 Min.: ' + totalFilterDur + ', Ø Puls &lt; 120 BPM: ' + totalFilterHr + ')')
             : '';
           const driveSummary = driveCnt > 0 ? (' · <b>' + driveCnt + '</b> CSV-Datei(en) in Google Drive archiviert') : '';
 
