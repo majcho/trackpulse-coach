@@ -446,7 +446,9 @@
               <div class="brand-sub"><span id="activeAthletesCount">0</span> / 10 Athleten · <span id="themeLabel">Dark Mode</span></div>
             </div>
           </div>
-          <div class="btn-row">
+          <div class="btn-row" style="align-items:center;">
+            <span class="tag tag-neutral" id="globalSheetsSyncBadge">☁️ Sheets: bereit</span>
+            <button class="btn btn-sm" id="btnSyncSheetsNow" onclick="syncFromGoogleSheets(false)">🔄 Sheets laden</button>
             <button class="btn btn-sm" id="btnToggleTheme" onclick="toggleTheme()">☀️ Sonnenlicht</button>
             <button class="btn btn-sm" onclick="openGattModal()">🔍 GATT-Diagnose</button>
           </div>
@@ -542,7 +544,8 @@
 06.12.2026	14:14	CL831 Speicher (0x21)
 04.12.2026	18:31	CL831 Speicher (0x21)"></textarea>
         <div class="btn-row" style="margin-top:8px;">
-          <button class="btn btn-primary btn-sm" onclick="importSheetsReferenceFromTextarea()">🔍 Mit Google Sheets abgleichen</button>
+          <button class="btn btn-accent btn-sm" onclick="syncFromGoogleSheets(false)">☁️ Live aus Google Sheets abrufen</button>
+          <button class="btn btn-primary btn-sm" onclick="importSheetsReferenceFromTextarea()">🔍 Manuell abgleichen</button>
           <button class="btn btn-sm" onclick="clearSheetsReferenceForSelected()">🗑 Abgleich für Sensor leeren</button>
         </div>
       </div>
@@ -563,6 +566,12 @@
           </div>
         </div>
         <textarea id="cl831LogPasteInput" placeholder="Füge hier dein === CL831 Log === ein (mit RX ... cmd=0x21 / cmd=0x22)..."></textarea>
+        <div style="margin-top:8px;">
+          <label class="inline-check">
+            <input type="checkbox" id="importFilterRulesCheck" checked onchange="syncFilterCheckboxes(this.checked)" />
+            Qualitätsfilter aktiv: Ignoriere Einheiten &lt; 1 Min. (&lt; 60 s) oder Ø Puls ≤ 100 BPM
+          </label>
+        </div>
         <div class="btn-row" style="margin-top:8px;">
           <button class="btn btn-primary btn-sm" onclick="analyzePastedCl831Log()">🔎 Log prüfen &amp; mit Sheets abgleichen</button>
           <button class="btn btn-success btn-sm" onclick="importPastedCl831Log(true)">📥 Nur NEUE Einheiten importieren</button>
@@ -590,6 +599,10 @@
             <label class="inline-check">
               <input type="checkbox" id="exportOnlyNewCheck" checked />
               Nur neue Einheiten exportieren (nicht in Sheets)
+            </label>
+            <label class="inline-check">
+              <input type="checkbox" id="exportFilterRulesCheck" checked onchange="syncFilterCheckboxes(this.checked)" />
+              Filter: Ignoriere Dauer &lt; 1 Min. &amp; Ø Puls ≤ 100 BPM
             </label>
           </div>
         </div>
@@ -704,12 +717,18 @@
           <button class="btn btn-sm" onclick="clearCl831Log()">🧹 Log leeren</button>
         </div>
 
-        <div class="btn-row" style="align-items:center; justify-content:space-between; margin-bottom:8px;">
+        <div class="btn-row" style="align-items:center; justify-content:space-between; margin-bottom:6px;">
           <label class="inline-check">
             <input type="checkbox" id="filter0x15Check" checked />
             0x15-Heartbeat filtern
           </label>
           <span class="tag tag-neutral" id="heartbeatCountBadge">0x15 gefiltert: 0</span>
+        </div>
+        <div style="margin-bottom:8px;">
+          <label class="inline-check">
+            <input type="checkbox" id="modalFilterRulesCheck" checked onchange="syncFilterCheckboxes(this.checked)" />
+            Import-Filter: Ignoriere Dauer &lt; 1 Min. (&lt; 60 Messpunkte) &amp; Ø Puls ≤ 100 BPM
+          </label>
         </div>
 
         <!-- Inline Quick Sheets Sync inside Modal -->
@@ -750,6 +769,8 @@
     const STORAGE_KEY = 'trackpulse_coach_v10_state';
     const KNOWN_SENSORS = ['sPulse06261847', 'sPulse06260291', 'sPulse06261825'];
     const DEFAULT_SHEETS_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbz1KV0G3P4RTVk1kd_HTOxZIawt8LWIosUnAajcH-8q9zyOtRZUnH1w95XJHWKg8i12/exec';
+    const MIN_SESSION_DURATION_SEC = 60;
+    const MIN_SESSION_AVG_HR_BPM = 100; // Ignoriert Ø Puls <= 100 BPM
 
     const UUID_HR_SERVICE = 0x180d;
     const UUID_HR_CHAR = 0x2a37;
@@ -863,6 +884,53 @@
 
     function formatTimeDE(dateObj) {
       return pad2(dateObj.getHours()) + ':' + pad2(dateObj.getMinutes());
+    }
+
+    function parseDurationToSeconds(durStr) {
+      if (typeof durStr === 'number' && !isNaN(durStr)) return Math.max(0, Math.round(durStr));
+      const s = String(durStr || '').trim();
+      if (!s) return 0;
+      const parts = s.split(':').map(x => parseInt(x, 10));
+      if (parts.some(isNaN)) return 0;
+      if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+      if (parts.length === 2) return parts[0] * 60 + parts[1];
+      if (parts.length === 1) return parts[0];
+      return 0;
+    }
+
+    function parseGermanDateTimeToMs(dateStr, timeStr) {
+      const dm = String(dateStr || '').trim().match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+      if (!dm) return 0;
+      const tm = String(timeStr || '00:00').trim().match(/^(\d{2}):(\d{2})/);
+      const hh = tm ? parseInt(tm[1], 10) : 0;
+      const mm = tm ? parseInt(tm[2], 10) : 0;
+      return new Date(parseInt(dm[3], 10), parseInt(dm[2], 10) - 1, parseInt(dm[1], 10), hh, mm, 0).getTime();
+    }
+
+    function isQualityFilterEnabled() {
+      const el = document.getElementById('exportFilterRulesCheck') || document.getElementById('importFilterRulesCheck') || document.getElementById('modalFilterRulesCheck');
+      return el ? Boolean(el.checked) : true;
+    }
+
+    function syncFilterCheckboxes(checked) {
+      ['exportFilterRulesCheck', 'importFilterRulesCheck', 'modalFilterRulesCheck'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.checked = Boolean(checked);
+      });
+    }
+
+    function checkSessionQualityFilter(sessionObj) {
+      const durSec = parseDurationToSeconds(sessionObj.duration);
+      const samplesCnt = Number(sessionObj.samplesCount) || (Array.isArray(sessionObj.samples) ? sessionObj.samples.length : 0);
+      const effectiveSec = Math.max(durSec, samplesCnt);
+      if (effectiveSec < MIN_SESSION_DURATION_SEC) {
+        return { ok: false, reason: 'duration', detail: 'Dauer < 1 Min. (' + effectiveSec + ' s)' };
+      }
+      const avgHr = Number(sessionObj.avgHr) || 0;
+      if (avgHr <= MIN_SESSION_AVG_HR_BPM) {
+        return { ok: false, reason: 'hr', detail: 'Ø Puls ≤ 100 BPM (' + avgHr + ' BPM)' };
+      }
+      return { ok: true, reason: '' };
     }
 
     function makeDateTimeKey(dateStr, timeStr) {
@@ -1831,9 +1899,16 @@
           appendCl831Log('⚠️ Leerer Puffer (0 Puls-Bytes) für TS ' + tsSec);
           showToast('⚠️ Leerer Puffer (0 Puls-Bytes) für diese Einheit.');
         } else {
-          saveCl831SessionToHistory(sensorName, tsSec, samples, 'CL831 Speicher (0x22)');
-          appendCl831Log('✅ Importiert: ' + samples.length + ' Puls-Bytes für TS ' + tsSec);
-          showToast('✅ Einheit mit ' + samples.length + ' Messpunkten importiert!');
+          const avgHr = Math.round(samples.reduce((s, v) => s + v, 0) / samples.length);
+          const filterRes = isQualityFilterEnabled() ? checkSessionQualityFilter({ samplesCount: samples.length, avgHr: avgHr }) : { ok: true };
+          if (!filterRes.ok) {
+            appendCl831Log('⏭ Übersprungen (Filter: ' + filterRes.detail + ') für TS ' + tsSec);
+            showToast('⏭ Übersprungen: ' + filterRes.detail);
+          } else {
+            saveCl831SessionToHistory(sensorName, tsSec, samples, 'CL831 Speicher (0x22)');
+            appendCl831Log('✅ Importiert: ' + samples.length + ' Puls-Bytes (Ø ' + avgHr + ' BPM) für TS ' + tsSec);
+            showToast('✅ Einheit mit ' + samples.length + ' Messpunkten (Ø ' + avgHr + ' BPM) importiert!');
+          }
         }
         renderCl831SessionsList();
         renderHistoryList();
@@ -1870,6 +1945,11 @@
         if (btnAbort) btnAbort.style.display = 'inline-flex';
 
         let imported = 0;
+        let skippedDur = 0;
+        let skippedHr = 0;
+        let emptySlots = 0;
+        const useFilter = isQualityFilterEnabled();
+
         for (let i = 0; i < targets.length; i++) {
           if (gattState.batchAbort) break;
           const item = targets[i];
@@ -1879,9 +1959,17 @@
 
           const samples = await request0x22Samples(item.tsSec);
           if (samples.length > 0) {
-            saveCl831SessionToHistory(sensorName, item.tsSec, samples, 'CL831 Speicher (0x22)');
-            imported++;
+            const avgHr = Math.round(samples.reduce((s, v) => s + v, 0) / samples.length);
+            const filterRes = useFilter ? checkSessionQualityFilter({ samplesCount: samples.length, avgHr: avgHr }) : { ok: true };
+            if (!filterRes.ok) {
+              if (filterRes.reason === 'duration') skippedDur++; else skippedHr++;
+              appendCl831Log('⏭ Übersprungen (' + filterRes.detail + ') für ' + item.dateStr + ' ' + item.timeStr);
+            } else {
+              saveCl831SessionToHistory(sensorName, item.tsSec, samples, 'CL831 Speicher (0x22)');
+              imported++;
+            }
           } else {
+            emptySlots++;
             appendCl831Log('⚠️ Leerer Puffer (0 Puls-Bytes) für ' + item.dateStr + ' ' + item.timeStr);
           }
           await new Promise(r => setTimeout(r, 150));
@@ -1889,10 +1977,12 @@
 
         gattState.batchRunning = false;
         if (btnAbort) btnAbort.style.display = 'none';
-        if (pTxt) pTxt.textContent = 'Fertig: ' + imported + ' von ' + targets.length + ' mit Pulsdaten importiert.';
+        const skippedFilterTotal = skippedDur + skippedHr;
+        const summaryMsg = 'Fertig: ' + imported + ' importiert · ' + skippedFilterTotal + ' gefiltert (<1 Min.: ' + skippedDur + ', Ø ≤100: ' + skippedHr + ') · ' + emptySlots + ' leer.';
+        if (pTxt) pTxt.textContent = summaryMsg;
         renderCl831SessionsList();
         renderHistoryList();
-        showToast('✅ Batch-Import abgeschlossen (' + imported + ' Einheiten).');
+        showToast('✅ ' + summaryMsg);
       } catch (err) {
         gattState.batchRunning = false;
         showToast('Batch-Fehler: ' + err.message);
@@ -2088,17 +2178,30 @@
       }
 
       let imported = 0;
+      let skippedDur = 0;
+      let skippedHr = 0;
+      const useFilter = isQualityFilterEnabled();
+
       items.forEach(it => {
         const alreadyThere = isKeyInSheets(sensor, it.dateStr, it.timeStr) || isKeyInHistory(sensor, it.dateStr, it.timeStr);
         if (onlyNew && alreadyThere) return;
-        const src = it.samples.length > 0 ? 'CL831 Speicher (0x22)' : 'CL831 Speicher (0x21)';
-        saveCl831SessionToHistory(sensor, it.tsSec, it.samples, src);
+        if (useFilter) {
+          const avgHr = it.samples.length ? Math.round(it.samples.reduce((s, v) => s + v, 0) / it.samples.length) : 0;
+          const filterRes = checkSessionQualityFilter({ samplesCount: it.samples.length, avgHr: avgHr });
+          if (!filterRes.ok) {
+            if (filterRes.reason === 'duration') skippedDur++; else skippedHr++;
+            return;
+          }
+        }
+        const srcLabel = it.samples.length > 0 ? 'CL831 Speicher (0x22)' : 'CL831 Speicher (0x21)';
+        saveCl831SessionToHistory(sensor, it.tsSec, it.samples, srcLabel);
         imported++;
       });
 
       analyzePastedCl831Log();
       renderHistoryList();
-      showToast('📥 ' + imported + ' Einheit(en) für ' + sensor + ' importiert!');
+      const skipTxt = (skippedDur + skippedHr) > 0 ? (' · ' + (skippedDur + skippedHr) + ' gefiltert (<1 Min.: ' + skippedDur + ', Ø ≤100: ' + skippedHr + ')') : '';
+      showToast('📥 ' + imported + ' Einheit(en) importiert' + skipTxt);
     }
 
     /* =========================================================================
@@ -2196,9 +2299,11 @@
 
     function buildSheetsRowsForSensor(sensorFilter, onlyNew) {
       const header = ['Datum', 'Uhrzeit', 'Quelle', 'Einheit / Titel', 'Dauer', 'Distanz (m)', 'Ø Puls (BPM)', 'Max Puls (BPM)', 'Min Puls (BPM)', 'Messpunkte', 'Notizen'];
+      const useFilter = isQualityFilterEnabled();
       const filtered = appState.history.filter(h => {
         if (sensorFilter !== 'ALL' && h.sensor !== sensorFilter) return false;
         if (onlyNew && isKeyInSheets(h.sensor, h.date, h.time)) return false;
+        if (useFilter && !checkSessionQualityFilter(h).ok) return false;
         return true;
       });
       const rows = filtered.map(h => {
@@ -2232,9 +2337,144 @@
       }
     }
 
+    async function syncFromGoogleSheets(isAuto) {
+      const urlInp = document.getElementById('sheetsWebAppUrlInput');
+      const url = (urlInp && urlInp.value.trim()) ? urlInp.value.trim() : (appState.sheetsWebAppUrl || DEFAULT_SHEETS_WEBAPP_URL);
+      const badge = document.getElementById('globalSheetsSyncBadge');
+      const btn = document.getElementById('btnSyncSheetsNow');
+
+      if (!url || !url.startsWith('https://script.google.com/')) {
+        if (badge) { badge.className = 'tag tag-warn'; badge.textContent = '☁️ Sheets: keine URL'; }
+        return;
+      }
+
+      if (badge) { badge.className = 'tag tag-neutral'; badge.textContent = '☁️ Sheets lädt…'; }
+      if (btn) btn.disabled = true;
+
+      try {
+        const resp = await fetch(url, { method: 'GET', cache: 'no-store' });
+        const data = await resp.json();
+        if (!data || !data.ok) {
+          throw new Error((data && data.error) ? data.error : 'Unerwartete Antwort von doGet()');
+        }
+
+        // 1. Athleten aus Blatt "Übersicht" übernehmen & Sensoren zuordnen
+        let athletesSynced = 0;
+        const sheetsAthletes = data.athletes || {};
+        Object.keys(sheetsAthletes).forEach(sensorName => {
+          const athName = String(sheetsAthletes[sensorName] || '').trim();
+          if (!athName || athName === '-' || athName === '–') return;
+          let prof = appState.profiles.find(p => String(p.name || '').trim().toLowerCase() === athName.toLowerCase());
+          if (!prof) {
+            prof = {
+              id: 'prof_sheets_' + sensorName + '_' + Math.random().toString(36).slice(2, 6),
+              name: athName,
+              maxHr: 195,
+              restHr: 55,
+              note: 'Aus Google Sheets Übersicht'
+            };
+            appState.profiles.push(prof);
+          }
+          appState.sensorMapping[sensorName] = prof.id;
+          athletesSynced++;
+        });
+
+        // Fallback: Noch nicht zugeordnete der 3 bekannten Sensoren aus den letzten 3 Profilen ergänzen
+        if (appState.autoAssignLast3 && appState.profiles.length > 0) {
+          const lastThree = appState.profiles.slice(-3);
+          KNOWN_SENSORS.forEach((sensor, idx) => {
+            if (!appState.sensorMapping[sensor] && lastThree[idx]) {
+              appState.sensorMapping[sensor] = lastThree[idx].id;
+            }
+          });
+        }
+
+        // 2. Trainingsdaten aller Sensor-Tabs übernehmen & als "In Sheets" markieren
+        let totalRows = 0;
+        const sessionsBySensor = data.sessions || {};
+        Object.keys(sessionsBySensor).forEach(sensorName => {
+          const rows = Array.isArray(sessionsBySensor[sensorName]) ? sessionsBySensor[sensorName] : [];
+          const refSet = new Set();
+          const mappedProf = getAthleteForSensor(sensorName);
+
+          rows.forEach(r => {
+            if (!r || !r.date) return;
+            const dateStr = String(r.date).trim();
+            const timeStr = String(r.time || '').trim().slice(0, 5);
+            const key = makeDateTimeKey(dateStr, timeStr);
+            refSet.add(key);
+            totalRows++;
+
+            const existingIdx = appState.history.findIndex(h =>
+              h.sensor === sensorName && makeDateTimeKey(h.date, h.time) === key
+            );
+
+            const sheetEntry = {
+              id: existingIdx >= 0 ? appState.history[existingIdx].id : ('gs_' + sensorName + '_' + dateStr + '_' + timeStr),
+              sensor: sensorName,
+              athleteName: mappedProf ? mappedProf.name : '',
+              date: dateStr,
+              time: timeStr,
+              source: r.source || 'Google Sheets',
+              title: r.title || (mappedProf ? ('Einheit – ' + mappedProf.name) : 'Einheit'),
+              duration: r.duration || '',
+              distance: r.distance !== '' && r.distance != null ? r.distance : '',
+              avgHr: r.avgHr !== '' && r.avgHr != null ? Number(r.avgHr) : '',
+              maxHr: r.maxHr !== '' && r.maxHr != null ? Number(r.maxHr) : '',
+              minHr: r.minHr !== '' && r.minHr != null ? Number(r.minHr) : '',
+              samplesCount: r.samplesCount ? Number(r.samplesCount) : 0,
+              samples: existingIdx >= 0 && Array.isArray(appState.history[existingIdx].samples) ? appState.history[existingIdx].samples : [],
+              notes: r.notes || ''
+            };
+
+            if (existingIdx >= 0) {
+              appState.history[existingIdx] = Object.assign({}, appState.history[existingIdx], sheetEntry);
+            } else {
+              appState.history.push(sheetEntry);
+            }
+          });
+
+          appState.sheetsRefs[sensorName] = Array.from(refSet);
+        });
+
+        // Historie chronologisch sortieren (neueste zuerst)
+        appState.history.sort((a, b) => parseGermanDateTimeToMs(b.date, b.time) - parseGermanDateTimeToMs(a.date, a.time));
+
+        saveState();
+        updateBadges();
+        populateSensorDropdowns();
+        renderSheetsSyncStatus();
+        renderHistoryList();
+        renderProfilesTab();
+        renderAthletesGrid();
+        renderCl831SessionsList();
+
+        const nowStr = formatTimeDE(new Date());
+        if (badge) {
+          badge.className = 'tag tag-sheets';
+          badge.textContent = '☁️ Sheets Sync ' + nowStr + ' (' + totalRows + ')';
+        }
+        if (!isAuto) {
+          showToast('☁️ Google Sheets geladen: ' + totalRows + ' Einheiten · ' + athletesSynced + ' Athlet(en)');
+        }
+      } catch (err) {
+        if (badge) {
+          badge.className = 'tag tag-warn';
+          badge.textContent = '☁️ Sync offline';
+        }
+        if (!isAuto) {
+          showToast('⚠️ Sheets-Abruf fehlgeschlagen: ' + err.message + ' (doGet bereitgestellt?)');
+        } else {
+          console.warn('Auto-Sync Google Sheets fehlgeschlagen:', err);
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
     async function sendDirectToGoogleSheets() {
       const urlInp = document.getElementById('sheetsWebAppUrlInput');
-      const url = (urlInp ? urlInp.value : appState.sheetsWebAppUrl || '').trim();
+      const url = (urlInp ? urlInp.value : appState.sheetsWebAppUrl || DEFAULT_SHEETS_WEBAPP_URL).trim();
       const fbBox = document.getElementById('exportFeedbackBox');
       const btn = document.getElementById('btnSendDirectSheets');
 
@@ -2254,19 +2494,42 @@
 
       const sensor = document.getElementById('exportSensorSelect')?.value || 'ALL';
       const onlyNew = document.getElementById('exportOnlyNewCheck')?.checked;
-      const filtered = appState.history.filter(h => {
+      const useFilter = isQualityFilterEnabled();
+
+      const candidates = appState.history.filter(h => {
         if (sensor !== 'ALL' && h.sensor !== sensor) return false;
         if (onlyNew && isKeyInSheets(h.sensor, h.date, h.time)) return false;
         return true;
       });
 
+      let skippedDur = 0;
+      let skippedHr = 0;
+      const filtered = [];
+      candidates.forEach(h => {
+        if (useFilter) {
+          const check = checkSessionQualityFilter(h);
+          if (!check.ok) {
+            if (check.reason === 'duration') skippedDur++;
+            else skippedHr++;
+            return;
+          }
+        }
+        filtered.push(h);
+      });
+
+      const skippedFilterLocal = skippedDur + skippedHr;
+
       if (filtered.length === 0) {
-        showToast('Keine neuen Einheiten zum Senden vorhanden.');
+        let detailMsg = 'Prüfe die Sensor-Auswahl oder deaktiviere „Nur neue Einheiten exportieren“.';
+        if (skippedFilterLocal > 0) {
+          detailMsg = '<b>' + skippedFilterLocal + '</b> Einheit(en) wurden wegen der Filterregeln übersprungen (Dauer &lt; 1 Min.: <b>' + skippedDur + '</b> · Ø Puls ≤ 100 BPM: <b>' + skippedHr + '</b>).';
+        }
+        showToast('⚠️ 0 Einheiten gesendet' + (skippedFilterLocal > 0 ? (' (' + skippedFilterLocal + ' durch Filter übersprungen)') : ''));
         if (fbBox) {
           fbBox.style.display = 'block';
           fbBox.style.borderColor = '#d97706';
-          fbBox.innerHTML = '<div style="color:#fbbf24; font-weight:800;">⚠️ 0 Einheiten zum Senden gefunden</div>' +
-            '<div class="muted" style="margin-top:4px;">Prüfe die Sensor-Auswahl oder deaktiviere „Nur neue Einheiten exportieren“.</div>';
+          fbBox.innerHTML = '<div style="color:#fbbf24; font-weight:800;">⚠️ 0 Einheiten zum Senden übrig</div>' +
+            '<div class="muted" style="margin-top:4px;">' + detailMsg + '</div>';
         }
         return;
       }
@@ -2302,7 +2565,7 @@
         const resp = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ bySensor: bySensor })
+          body: JSON.stringify({ bySensor: bySensor, applyFilters: useFilter })
         });
         const result = await resp.json();
 
@@ -2318,13 +2581,22 @@
           renderHistoryList();
           renderCl831SessionsList();
 
-          showToast('✅ ' + result.added + ' Zeile(n) direkt in Google Sheets eingetragen!');
+          const totalFilterDur = skippedDur + (Number(result.filteredDuration) || 0);
+          const totalFilterHr = skippedHr + (Number(result.filteredHr) || 0);
+          const totalFiltered = totalFilterDur + totalFilterHr;
+          const dupSkipped = Number(result.skipped) || 0;
+
+          const filterSummary = totalFiltered > 0
+            ? (' · <b>' + totalFiltered + '</b> durch Filter übersprungen (&lt; 1 Min.: ' + totalFilterDur + ', Ø Puls ≤ 100 BPM: ' + totalFilterHr + ')')
+            : '';
+
+          showToast('✅ ' + result.added + ' Zeile(n) gesendet' + (totalFiltered > 0 ? (' · ' + totalFiltered + ' gefiltert') : '') + '!');
           if (fbBox) {
             fbBox.style.display = 'block';
             fbBox.style.borderColor = '#16a34a';
             fbBox.innerHTML =
               '<div style="color:#4ade80; font-weight:800;">✅ Direkt-Übertragung erfolgreich!</div>' +
-              '<div style="margin-top:4px;"><b>' + result.added + '</b> neue Zeile(n) eingetragen, <b>' + (result.skipped || 0) + '</b> bereits vorhandene übersprungen.</div>';
+              '<div style="margin-top:4px;"><b>' + result.added + '</b> neue Zeile(n) eingetragen · <b>' + dupSkipped + '</b> bereits vorhandene übersprungen' + filterSummary + '.</div>';
           }
         } else {
           throw new Error((result && result.error) ? result.error : 'Unbekannte Antwort vom Skript');
@@ -2630,6 +2902,8 @@
       renderHistoryList();
       renderProfilesTab();
       updateBadges();
+      // Automatischer Live-Abruf aus Google Sheets beim Start
+      syncFromGoogleSheets(true);
     }
 
     window.addEventListener('DOMContentLoaded', initApp);
