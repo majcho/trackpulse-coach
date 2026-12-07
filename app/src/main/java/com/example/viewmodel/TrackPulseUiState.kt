@@ -18,6 +18,15 @@ data class PendingFileExport(
     val content: String
 )
 
+enum class ProfileSyncStatus {
+    IDLE,
+    LOADING,
+    SAVING,
+    SYNCED,
+    PENDING,
+    ERROR
+}
+
 data class PendingCloudRestore(
     val fileName: String,
     val updatedAt: String,
@@ -36,9 +45,12 @@ data class TrackPulseUiState(
     val customDistanceInput: String = "400",
     val hrv: HrvUiState = HrvUiState(),
 
-    // Global Sheets sync indicator
+    // Global startup & Sheets sync indicator
+    val startupSyncRunning: Boolean = false,
+    val startupSyncBannerText: String = "",
     val sheetsSyncBadgeText: String = "Sheets: bereit",
     val sheetsSyncBadgeType: String = "neutral", // neutral, ok, warn
+    val sheetsSyncFeedback: ExportFeedback? = null,
     val isSheetsSyncing: Boolean = false,
     val isDirectSending: Boolean = false,
 
@@ -55,8 +67,11 @@ data class TrackPulseUiState(
     val exportFeedback: ExportFeedback? = null,
     val historyFilterSensor: String = "ALL",
 
-    // Profiles tab controls
+    // Profiles tab controls & Drive auto-sync
     val editingProfileId: String? = null,
+    val profileSyncStatus: ProfileSyncStatus = ProfileSyncStatus.IDLE,
+    val profileSyncMessage: String = "",
+    val profileSyncUsedFallback: Boolean = false,
     val cloudBackupStatus: String = "",
     val isCloudBackupBusy: Boolean = false,
     val pendingCloudRestore: PendingCloudRestore? = null,

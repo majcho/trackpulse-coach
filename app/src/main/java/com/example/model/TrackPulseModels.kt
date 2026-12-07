@@ -4,6 +4,10 @@ import kotlinx.serialization.Serializable
 
 object TrackPulseConstants {
     val KNOWN_SENSORS = listOf("sPulse06261847", "sPulse06260291", "sPulse06261825")
+    const val DEFAULT_DRIVE_FOLDER_ID = "1EQ_1u6Z9udW73ZvBPJ-RAxGy6YBObHxy"
+    const val DEFAULT_DRIVE_FOLDER_URL = "https://drive.google.com/drive/folders/1EQ_1u6Z9udW73ZvBPJ-RAxGy6YBObHxy"
+    const val PROFILES_DRIVE_FILENAME = "trackpulse_profiles.json"
+
     const val MIN_SESSION_DURATION_SEC = 60
     const val MIN_SESSION_AVG_HR_BPM = 120
     const val SYNC_START_DATE = "03.12.2026"
@@ -40,6 +44,16 @@ data class AthleteProfile(
     val sex: String = "m",
     val weight: Double = 70.0,
     val age: Int = 25
+)
+
+@Serializable
+data class DriveProfilesPayload(
+    val schemaVersion: Int = 1,
+    val updatedAt: String = "",
+    val folderId: String = TrackPulseConstants.DEFAULT_DRIVE_FOLDER_ID,
+    val profiles: List<AthleteProfile> = emptyList(),
+    val sensorMapping: Map<String, String> = emptyMap(),
+    val athletesBySensor: Map<String, String> = emptyMap()
 )
 
 @Serializable
@@ -99,6 +113,10 @@ data class PersistedAppState(
     val sheetsRefs: Map<String, List<String>> = TrackPulseConstants.KNOWN_SENSORS.associateWith { emptyList() },
     val sheetsIncompleteRefs: Map<String, List<String>> = TrackPulseConstants.KNOWN_SENSORS.associateWith { emptyList() },
     val sheetsWebAppUrl: String = "",
+    val driveFolderId: String = TrackPulseConstants.DEFAULT_DRIVE_FOLDER_ID,
+    val pendingProfileSync: Boolean = false,
+    val lastProfilesSyncAt: String = "",
+    val lastHistorySyncAt: String = "",
     val deviceInfo: Map<String, DeviceInfoRecord> = emptyMap(),
     val knownBleDevices: List<KnownBleDevice> = emptyList()
 )

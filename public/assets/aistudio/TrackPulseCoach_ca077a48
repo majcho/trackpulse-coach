@@ -1,0 +1,6 @@
+TrackPulseCoach – Sensor-Verzeichnis,,,,,,,
+Zentrale Übersicht aller Pulssensoren und aggregierte Kennzahlen,,,,,,,
+Sensor-Name,Athlet,Modell,Firmware,Akku (Stand),Einheiten gesamt,Ø Puls (BPM),Max Puls (BPM)
+sPulse06261847,Hendrik,CL831,V2.0.3,95 % (06.12.2026 23:22),1,136,186
+sPulse06260291,Jannek,CL831,V2.0.3,100 % (07.12.2026 00:31),1,151,194
+sPulse06261825,Ella,CL831,V2.0.3,95 % (06.12.2026 23:59),1,144,178

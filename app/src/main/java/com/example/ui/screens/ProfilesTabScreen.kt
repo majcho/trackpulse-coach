@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -20,16 +20,21 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,10 +46,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.AthleteProfile
 import com.example.model.TrackPulseConstants
+import com.example.network.GoogleSheetsClient
+import com.example.ui.components.StatusTag
+import com.example.ui.components.TagTone
 import com.example.ui.components.TpButton
 import com.example.ui.components.TpButtonStyle
 import com.example.ui.components.TpCard
@@ -52,6 +61,7 @@ import com.example.ui.components.TpCheckboxRow
 import com.example.ui.components.TpDropdownSelector
 import com.example.ui.components.TpTextField
 import com.example.ui.theme.LocalTrackPulseColors
+import com.example.viewmodel.ProfileSyncStatus
 import com.example.viewmodel.TrackPulseUiState
 import com.example.viewmodel.TrackPulseViewModel
 
@@ -72,22 +82,218 @@ fun ProfilesTabScreen(
     var profSex by remember { mutableStateOf("m") }
     var profWeight by remember { mutableStateOf("70") }
     var profAge by remember { mutableStateOf("25") }
+    var showAppsScriptHelper by remember { mutableStateOf(false) }
 
     val profileOptions = listOf("" to "– Nicht zugeordnet –") +
         state.persisted.profiles.map { it.id to "${it.name} (Max ${it.maxHr})" }
+
+    val isDriveBusy = state.profileSyncStatus == ProfileSyncStatus.LOADING ||
+        state.profileSyncStatus == ProfileSyncStatus.SAVING
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 0. Automatic Google Drive Profile Sync Card
+        item(key = "drive_auto_sync_card") {
+            TpCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Automatischer Drive-Profil-Sync",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = c.text,
+                        modifier = Modifier.weight(1f)
+                    )
+                    val lastAt = state.persisted.lastProfilesSyncAt
+                    val (badgeText, badgeTone) = when (state.profileSyncStatus) {
+                        ProfileSyncStatus.LOADING -> "⏳ Lädt aus Drive…" to TagTone.NEW
+                        ProfileSyncStatus.SAVING -> "☁️ Speichert…" to TagTone.NEW
+                        ProfileSyncStatus.SYNCED -> (if (lastAt.isNotBlank()) "✅ Synchron ($lastAt)" else "✅ Synchronisiert") to TagTone.SHEETS
+                        ProfileSyncStatus.PENDING -> "⚠️ Vorgemerkt" to TagTone.WARN
+                        ProfileSyncStatus.ERROR -> "❌ Sync-Fehler" to TagTone.WARN
+                        ProfileSyncStatus.IDLE -> "☁️ Auto-Sync aktiv" to TagTone.NEUTRAL
+                    }
+                    StatusTag(text = badgeText, tone = badgeTone)
+                }
+
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Profile und Sensor-Zuordnungen werden beim App-Start automatisch aus deinem Google-Drive-Ordner geladen und bei jeder Änderung automatisch dort gespeichert sowie in der Sheets-Übersicht aktualisiert.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textMuted
+                )
+
+                AnimatedVisibility(visible = isDriveBusy) {
+                    Column {
+                        Spacer(Modifier.height(8.dp))
+                        LinearProgressIndicator(
+                            color = c.accent,
+                            trackColor = c.bgElevated,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                if (state.profileSyncMessage.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    val statusColor = when (state.profileSyncStatus) {
+                        ProfileSyncStatus.SYNCED -> c.success
+                        ProfileSyncStatus.PENDING, ProfileSyncStatus.ERROR -> c.warning
+                        ProfileSyncStatus.LOADING, ProfileSyncStatus.SAVING -> c.accent
+                        ProfileSyncStatus.IDLE -> c.textMuted
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = c.bgInput,
+                        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.55f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = state.profileSyncMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.text,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Google-Drive-Zielordner (Ordner-ID oder Drive-Link):",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.textMuted
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    TpTextField(
+                        value = state.persisted.driveFolderId,
+                        onValueChange = { viewModel.saveDriveFolderId(it) },
+                        placeholder = TrackPulseConstants.DEFAULT_DRIVE_FOLDER_ID,
+                        mono = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("drive_folder_id_input")
+                    )
+                    if (state.persisted.driveFolderId != TrackPulseConstants.DEFAULT_DRIVE_FOLDER_ID) {
+                        IconButton(onClick = { viewModel.resetDriveFolderIdToDefault() }) {
+                            Icon(
+                                Icons.Default.RestartAlt,
+                                contentDescription = "Standard-Ordner wiederherstellen",
+                                tint = c.textMuted
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Google Apps Script Web-App-URL:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.textMuted
+                )
+                Spacer(Modifier.height(4.dp))
+                TpTextField(
+                    value = state.persisted.sheetsWebAppUrl,
+                    onValueChange = { viewModel.saveSheetsWebAppUrl(it) },
+                    placeholder = "https://script.google.com/macros/s/.../exec?token=...",
+                    modifier = Modifier.testTag("profiles_webapp_url_input")
+                )
+
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TpButton(
+                        text = "Aus Drive laden",
+                        onClick = { viewModel.syncProfilesFromDriveNow() },
+                        style = TpButtonStyle.ACCENT,
+                        icon = Icons.Default.CloudDownload,
+                        enabled = !isDriveBusy,
+                        compact = true,
+                        tag = "btn_profiles_load_drive"
+                    )
+                    TpButton(
+                        text = if (state.persisted.pendingProfileSync) "Jetzt nachholen" else "Jetzt in Drive speichern",
+                        onClick = { viewModel.pushProfilesToDriveNow() },
+                        style = if (state.persisted.pendingProfileSync) TpButtonStyle.WARNING else TpButtonStyle.SUCCESS,
+                        icon = Icons.Default.CloudSync,
+                        enabled = !isDriveBusy,
+                        compact = true,
+                        tag = "btn_profiles_save_drive"
+                    )
+                    TpButton(
+                        text = if (showAppsScriptHelper) "Skript ausblenden" else "Apps-Script-Vorlage",
+                        onClick = { showAppsScriptHelper = !showAppsScriptHelper },
+                        style = if (state.profileSyncUsedFallback) TpButtonStyle.PRIMARY else TpButtonStyle.DEFAULT,
+                        icon = Icons.Default.Code,
+                        compact = true,
+                        tag = "btn_toggle_apps_script_helper"
+                    )
+                }
+
+                AnimatedVisibility(visible = showAppsScriptHelper || state.profileSyncUsedFallback) {
+                    Column(modifier = Modifier.padding(top = 10.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = c.bgInput,
+                            border = BorderStroke(1.dp, c.border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = if (state.profileSyncUsedFallback) {
+                                        "Hinweis: Dein Apps Script nutzt noch den Fallback (getBackup/saveBackup). Ergänze diesen Baustein im Apps Script für direkten Ordner-Sync (${state.persisted.driveFolderId}) + Übersicht-Update:"
+                                    } else {
+                                        "Apps-Script-Erweiterung für trackpulse_profiles.json im Zielordner + Übersicht-Update:"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = c.textMuted
+                                )
+                                TpButton(
+                                    text = "Apps-Script-Code kopieren",
+                                    onClick = { viewModel.copyAppsScriptProfilesSnippet() },
+                                    style = TpButtonStyle.PRIMARY,
+                                    icon = Icons.Default.ContentCopy,
+                                    compact = true,
+                                    tag = "btn_copy_apps_script_snippet"
+                                )
+                                if (showAppsScriptHelper) {
+                                    TpTextField(
+                                        value = GoogleSheetsClient.APPS_SCRIPT_PROFILES_SNIPPET,
+                                        onValueChange = {},
+                                        placeholder = "",
+                                        singleLine = false,
+                                        minLines = 6,
+                                        mono = true
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // 1. Sensor-to-Athlete Mapping
         item(key = "sensor_mapping_card") {
             TpCard {
                 Text("Sensor-Zuordnung (Letzte 3 Athleten-Profile)", style = MaterialTheme.typography.titleMedium, color = c.text)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Ordne deine 3 Sportstech sPulse Pulsmesser direkt deinen Athleten-Profilen zu. Bei BLE-Kopplung, CL831-Import und Google-Sheets-Export werden Athleten-Name und Max-HF automatisch übernommen.",
+                    text = "Ordne deine 3 Sportstech sPulse Pulsmesser direkt deinen Athleten-Profilen zu. Änderungen werden automatisch im Drive-Ordner und in der Sheets-Übersicht aktualisiert.",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textMuted
                 )
@@ -135,7 +341,13 @@ fun ProfilesTabScreen(
         // 2. Add & Manage Athlete Profiles
         item(key = "add_profile_card") {
             TpCard {
-                Text("Neues Athleten-Profil anlegen", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text("Athleten-Profile verwalten", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Neue Profile oder Bearbeitungen an bestehenden Athleten werden sofort lokal gespeichert und automatisch in Google Drive & Sheets synchronisiert.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textMuted
+                )
                 Spacer(Modifier.height(10.dp))
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -173,7 +385,7 @@ fun ProfilesTabScreen(
                         )
                         TpTextField(
                             value = profWeight,
-                            onValueChange = { profWeight = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                            onValueChange = { profWeight = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } },
                             placeholder = "kg (70)",
                             modifier = Modifier.weight(0.9f)
                         )
@@ -194,7 +406,7 @@ fun ProfilesTabScreen(
                                     restHr = profRestHr.toIntOrNull() ?: 55,
                                     note = profNote,
                                     sex = profSex,
-                                    weight = profWeight.toDoubleOrNull() ?: 70.0,
+                                    weight = profWeight.replace(',', '.').toDoubleOrNull() ?: 70.0,
                                     age = profAge.toIntOrNull() ?: 25
                                 )
                                 profName = ""
@@ -219,13 +431,29 @@ fun ProfilesTabScreen(
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         state.persisted.profiles.forEachIndexed { idx, prof ->
+                            val assignedSensors = state.persisted.sensorMapping
+                                .filterValues { it == prof.id }
+                                .keys
+                                .toList()
                             ProfileRowItem(
                                 index = idx + 1,
                                 profile = prof,
+                                assignedSensors = assignedSensors,
                                 isEditing = state.editingProfileId == prof.id,
                                 onEditClick = { viewModel.startEditProfile(prof.id) },
                                 onCancelEdit = { viewModel.startEditProfile(null) },
-                                onSaveBody = { sex, weight, age -> viewModel.saveProfileBody(prof.id, sex, weight, age) },
+                                onSaveFull = { name, maxHr, restHr, note, sex, weight, age ->
+                                    viewModel.saveProfileFull(
+                                        id = prof.id,
+                                        name = name,
+                                        maxHr = maxHr,
+                                        restHr = restHr,
+                                        note = note,
+                                        sex = sex,
+                                        weight = weight,
+                                        age = age
+                                    )
+                                },
                                 onDelete = { viewModel.deleteAthleteProfile(prof.id) }
                             )
                         }
@@ -240,7 +468,7 @@ fun ProfilesTabScreen(
                 Text("Vollständiges JSON-Backup", style = MaterialTheme.typography.titleMedium, color = c.text)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Sichert Profile, Sensor-Zuordnungen, alle Einheiten und die Google-Sheets-Abgleichsdaten in einer Datei.",
+                    text = "Sichert Profile, Sensor-Zuordnungen, alle Einheiten und die Google-Sheets-Abgleichsdaten komplett in einer Datei.",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textMuted
                 )
@@ -261,7 +489,7 @@ fun ProfilesTabScreen(
                         tag = "btn_import_json_backup"
                     )
                     TpButton(
-                        text = "In Google Drive sichern",
+                        text = "Komplett-Backup in Drive",
                         onClick = { viewModel.saveBackupToDrive() },
                         style = TpButtonStyle.SUCCESS,
                         icon = Icons.Default.CloudUpload,
@@ -269,7 +497,7 @@ fun ProfilesTabScreen(
                         tag = "btn_cloud_backup_save"
                     )
                     TpButton(
-                        text = "Aus Google Drive laden",
+                        text = "Komplett-Backup laden",
                         onClick = { viewModel.loadBackupFromDrive() },
                         style = TpButtonStyle.ACCENT,
                         icon = Icons.Default.CloudDownload,
@@ -311,17 +539,31 @@ fun ProfilesTabScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProfileRowItem(
     index: Int,
     profile: AthleteProfile,
+    assignedSensors: List<String>,
     isEditing: Boolean,
     onEditClick: () -> Unit,
     onCancelEdit: () -> Unit,
-    onSaveBody: (String, Double, Int) -> Unit,
+    onSaveFull: (
+        name: String,
+        maxHr: Int,
+        restHr: Int,
+        note: String,
+        sex: String,
+        weight: Double,
+        age: Int
+    ) -> Unit,
     onDelete: () -> Unit
 ) {
     val c = LocalTrackPulseColors.current
+    var editName by remember(profile.id, isEditing) { mutableStateOf(profile.name) }
+    var editMaxHr by remember(profile.id, isEditing) { mutableStateOf(profile.maxHr.toString()) }
+    var editRestHr by remember(profile.id, isEditing) { mutableStateOf(profile.restHr.toString()) }
+    var editNote by remember(profile.id, isEditing) { mutableStateOf(profile.note) }
     var editSex by remember(profile.id, isEditing) { mutableStateOf(profile.sex) }
     var editWeight by remember(profile.id, isEditing) { mutableStateOf(profile.weight.toInt().toString()) }
     var editAge by remember(profile.id, isEditing) { mutableStateOf(profile.age.toString()) }
@@ -329,16 +571,16 @@ private fun ProfileRowItem(
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = c.bgInput,
-        border = BorderStroke(1.dp, c.border),
+        border = BorderStroke(1.dp, if (isEditing) c.accent else c.border),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("#$index ${profile.name}", style = MaterialTheme.typography.titleSmall, color = c.text)
                     val notePart = if (profile.note.isNotBlank()) " · ${profile.note}" else ""
                     Text(
@@ -346,10 +588,21 @@ private fun ProfileRowItem(
                         style = MaterialTheme.typography.bodySmall,
                         color = c.textMuted
                     )
+                    if (assignedSensors.isNotEmpty()) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            assignedSensors.forEach { sensor ->
+                                StatusTag(text = sensor, tone = TagTone.NEW)
+                            }
+                        }
+                    }
                 }
                 Row {
-                    IconButton(onClick = onEditClick) {
-                        Icon(Icons.Default.Edit, contentDescription = "Körperdaten bearbeiten", tint = c.textMuted)
+                    IconButton(onClick = if (isEditing) onCancelEdit else onEditClick) {
+                        Icon(
+                            if (isEditing) Icons.Default.Close else Icons.Default.Edit,
+                            contentDescription = if (isEditing) "Bearbeitung schließen" else "Athletenprofil bearbeiten",
+                            tint = if (isEditing) c.accent else c.textMuted
+                        )
                     }
                     IconButton(onClick = onDelete) {
                         Icon(Icons.Default.Delete, contentDescription = "Profil löschen", tint = c.textMuted)
@@ -357,42 +610,84 @@ private fun ProfileRowItem(
                 }
             }
 
-            if (isEditing) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    TpDropdownSelector(
-                        label = "",
-                        selectedValue = editSex,
-                        options = listOf("m" to "m", "w" to "w"),
-                        onSelect = { editSex = it },
-                        modifier = Modifier.width(82.dp)
-                    )
+            AnimatedVisibility(visible = isEditing) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HorizontalDivider(color = c.border)
                     TpTextField(
-                        value = editWeight,
-                        onValueChange = { editWeight = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                        placeholder = "kg",
-                        modifier = Modifier.weight(1f)
+                        value = editName,
+                        onValueChange = { editName = it },
+                        placeholder = "Athleten-Name"
                     )
-                    TpTextField(
-                        value = editAge,
-                        onValueChange = { editAge = it.filter { ch -> ch.isDigit() } },
-                        placeholder = "Alter",
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = {
-                        onSaveBody(
-                            editSex,
-                            editWeight.toDoubleOrNull() ?: 70.0,
-                            editAge.toIntOrNull() ?: 25
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TpTextField(
+                            value = editMaxHr,
+                            onValueChange = { editMaxHr = it.filter { ch -> ch.isDigit() } },
+                            placeholder = "Max-HF",
+                            modifier = Modifier.weight(1f)
                         )
-                    }) {
-                        Icon(Icons.Default.Save, contentDescription = "Speichern", tint = c.success)
+                        TpTextField(
+                            value = editRestHr,
+                            onValueChange = { editRestHr = it.filter { ch -> ch.isDigit() } },
+                            placeholder = "Ruhe-HF",
+                            modifier = Modifier.weight(1f)
+                        )
                     }
-                    IconButton(onClick = onCancelEdit) {
-                        Icon(Icons.Default.Close, contentDescription = "Abbrechen", tint = c.textMuted)
+                    TpTextField(
+                        value = editNote,
+                        onValueChange = { editNote = it },
+                        placeholder = "Notiz / Disziplin"
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        TpDropdownSelector(
+                            label = "",
+                            selectedValue = editSex,
+                            options = listOf("m" to "m", "w" to "w"),
+                            onSelect = { editSex = it },
+                            modifier = Modifier.weight(0.9f)
+                        )
+                        TpTextField(
+                            value = editWeight,
+                            onValueChange = { editWeight = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } },
+                            placeholder = "kg",
+                            modifier = Modifier.weight(1f)
+                        )
+                        TpTextField(
+                            value = editAge,
+                            onValueChange = { editAge = it.filter { ch -> ch.isDigit() } },
+                            placeholder = "Alter",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        TpButton(
+                            text = "Änderungen speichern",
+                            onClick = {
+                                onSaveFull(
+                                    editName,
+                                    editMaxHr.toIntOrNull() ?: profile.maxHr,
+                                    editRestHr.toIntOrNull() ?: profile.restHr,
+                                    editNote,
+                                    editSex,
+                                    editWeight.replace(',', '.').toDoubleOrNull() ?: profile.weight,
+                                    editAge.toIntOrNull() ?: profile.age
+                                )
+                            },
+                            style = TpButtonStyle.SUCCESS,
+                            icon = Icons.Default.Save,
+                            compact = true,
+                            modifier = Modifier.weight(1f),
+                            tag = "btn_save_profile_edit_${profile.id}"
+                        )
+                        TpButton(
+                            text = "Abbrechen",
+                            onClick = onCancelEdit,
+                            icon = Icons.Default.Close,
+                            compact = true
+                        )
                     }
                 }
             }

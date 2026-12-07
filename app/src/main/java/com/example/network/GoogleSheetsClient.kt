@@ -1,6 +1,8 @@
 package com.example.network
 
+import com.example.model.AthleteProfile
 import com.example.model.DeviceInfoRecord
+import com.example.model.TrackPulseConstants
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -21,6 +23,7 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 data class SheetRemoteRow(
     val date: String,
@@ -79,13 +82,32 @@ data class CloudBackupLoadResult(
     val backupJson: String = "{}"
 )
 
+data class DriveProfilesLoadResult(
+    val ok: Boolean,
+    val error: String? = null,
+    val profilesJson: String = "{}",
+    val fileName: String = "",
+    val updatedAt: String = "",
+    val usedFallback: Boolean = false,
+    val notFound: Boolean = false
+)
+
+data class DriveProfilesSaveResult(
+    val ok: Boolean,
+    val error: String? = null,
+    val fileName: String = "",
+    val savedAt: String = "",
+    val overviewUpdated: Int = 0,
+    val usedFallback: Boolean = false
+)
+
 class GoogleSheetsClient {
 
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun fetchFromSheets(webAppUrl: String): SheetsSyncResponse = withContext(Dispatchers.IO) {
         val body = httpGetFollowRedirects(webAppUrl)
-        val root = json.parseToJsonElement(body).jsonObject
+        val root = parseJsonObjectOrThrow(body)
         val ok = root["ok"]?.asBool() == true
         if (!ok) {
             return@withContext SheetsSyncResponse(
@@ -121,6 +143,159 @@ class GoogleSheetsClient {
         }
 
         SheetsSyncResponse(ok = true, athletes = athletes, sessions = sessions)
+    }
+
+    suspend fun fetchProfilesFromDrive(
+        webAppUrl: String,
+        folderId: String
+    ): DriveProfilesLoadResult = withContext(Dispatchers.IO) {
+        val safeFolder = folderId.trim().ifEmpty { TrackPulseConstants.DEFAULT_DRIVE_FOLDER_ID }
+        val sep = if (webAppUrl.contains("?")) "&" else "?"
+        val encodedFolder = URLEncoder.encode(safeFolder, "UTF-8")
+        val url = "${webAppUrl}${sep}action=getProfiles&folderId=$encodedFolder"
+
+        try {
+            val respBody = httpGetFollowRedirects(url)
+            val root = parseJsonObjectOrThrow(respBody)
+            val ok = root["ok"]?.asBool() == true
+
+            // Detect whether an older Apps Script ignored action=getProfiles and returned default Sheets data
+            val looksLikeDefaultSheets = root["sessions"] is JsonObject &&
+                root["profiles"] == null &&
+                root["data"] == null &&
+                root["profilesData"] == null &&
+                root["notFound"] == null
+
+            if (ok && !looksLikeDefaultSheets) {
+                val notFound = root["notFound"]?.asBool() == true
+                if (notFound) {
+                    return@withContext DriveProfilesLoadResult(
+                        ok = true,
+                        notFound = true,
+                        fileName = root["fileName"]?.asStr() ?: TrackPulseConstants.PROFILES_DRIVE_FILENAME
+                    )
+                }
+                val payloadElement: JsonElement? = root["data"]
+                    ?: root["profilesData"]
+                    ?: root["backup"]
+                    ?: if (root["profiles"] is JsonArray) root else null
+
+                if (payloadElement != null) {
+                    return@withContext DriveProfilesLoadResult(
+                        ok = true,
+                        profilesJson = payloadElement.toString(),
+                        fileName = root["fileName"]?.asStr() ?: TrackPulseConstants.PROFILES_DRIVE_FILENAME,
+                        updatedAt = root["updatedAt"]?.asStr().orEmpty(),
+                        usedFallback = false,
+                        notFound = false
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            // Fall through to backwards-compatible getBackup fallback below
+        }
+
+        // Backwards-compatible fallback to action=getBackup
+        return@withContext try {
+            val fallback = loadBackupFromDrive(webAppUrl)
+            if (fallback.ok) {
+                DriveProfilesLoadResult(
+                    ok = true,
+                    profilesJson = fallback.backupJson,
+                    fileName = fallback.fileName,
+                    updatedAt = fallback.updatedAt,
+                    usedFallback = true,
+                    notFound = false
+                )
+            } else {
+                val errLower = fallback.error.orEmpty().lowercase()
+                if (errLower.contains("nicht gefunden") || errLower.contains("not found") || errLower.contains("kein backup")) {
+                    DriveProfilesLoadResult(ok = true, notFound = true, usedFallback = true)
+                } else {
+                    DriveProfilesLoadResult(ok = false, error = fallback.error, usedFallback = true)
+                }
+            }
+        } catch (e: Exception) {
+            DriveProfilesLoadResult(ok = false, error = e.message ?: e::class.java.simpleName, usedFallback = true)
+        }
+    }
+
+    suspend fun saveProfilesToDriveAndSheets(
+        webAppUrl: String,
+        folderId: String,
+        profiles: List<AthleteProfile>,
+        sensorMapping: Map<String, String>,
+        athletesBySensor: Map<String, String>,
+        updatedAt: String,
+        fallbackFullBackupJson: String
+    ): DriveProfilesSaveResult = withContext(Dispatchers.IO) {
+        val safeFolder = folderId.trim().ifEmpty { TrackPulseConstants.DEFAULT_DRIVE_FOLDER_ID }
+        val payload = buildJsonObject {
+            put("action", "saveProfiles")
+            put("folderId", safeFolder)
+            put("fileName", TrackPulseConstants.PROFILES_DRIVE_FILENAME)
+            put("updatedAt", updatedAt)
+            put("profiles", buildJsonArray {
+                profiles.forEach { p ->
+                    add(buildJsonObject {
+                        put("id", p.id)
+                        put("name", p.name)
+                        put("maxHr", p.maxHr)
+                        put("restHr", p.restHr)
+                        put("note", p.note)
+                        put("sex", p.sex)
+                        put("weight", p.weight)
+                        put("age", p.age)
+                    })
+                }
+            })
+            put("sensorMapping", buildJsonObject {
+                sensorMapping.forEach { (k, v) -> put(k, v) }
+            })
+            put("athletesBySensor", buildJsonObject {
+                athletesBySensor.forEach { (k, v) -> put(k, v) }
+            })
+        }
+
+        val respBody = httpPostFollowRedirects(webAppUrl, payload.toString())
+        val root = parseJsonObjectOrThrow(respBody)
+        val ok = root["ok"]?.asBool() == true
+
+        val handledSaveProfiles = ok && (
+            root["action"]?.asStr() == "saveProfiles" ||
+                root["profilesSaved"] != null ||
+                root["overviewUpdated"] != null ||
+                root["fileName"]?.asStr()?.contains("profile", ignoreCase = true) == true ||
+                root["folderId"] != null
+            )
+
+        if (handledSaveProfiles) {
+            return@withContext DriveProfilesSaveResult(
+                ok = true,
+                fileName = root["fileName"]?.asStr() ?: TrackPulseConstants.PROFILES_DRIVE_FILENAME,
+                savedAt = root["savedAt"]?.asStr() ?: updatedAt,
+                overviewUpdated = root["overviewUpdated"]?.asIntOrNull() ?: 0,
+                usedFallback = false
+            )
+        }
+
+        // Backwards-compatible fallback: older Apps Script without saveProfiles -> use saveBackup
+        val fb = saveBackupToDrive(webAppUrl, fallbackFullBackupJson)
+        if (fb.ok) {
+            return@withContext DriveProfilesSaveResult(
+                ok = true,
+                fileName = fb.fileName,
+                savedAt = fb.savedAt.ifBlank { updatedAt },
+                overviewUpdated = 0,
+                usedFallback = true
+            )
+        }
+
+        DriveProfilesSaveResult(
+            ok = false,
+            error = root["error"]?.asStr() ?: fb.error ?: "Speichern in Drive fehlgeschlagen",
+            usedFallback = true
+        )
     }
 
     suspend fun sendToSheets(
@@ -175,7 +350,7 @@ class GoogleSheetsClient {
         }
 
         val respBody = httpPostFollowRedirects(webAppUrl, payload.toString())
-        val root = json.parseToJsonElement(respBody).jsonObject
+        val root = parseJsonObjectOrThrow(respBody)
         val ok = root["ok"]?.asBool() == true
         if (!ok) {
             return@withContext SheetsUploadResult(
@@ -203,7 +378,7 @@ class GoogleSheetsClient {
                 put("backup", backupEl)
             }
             val respBody = httpPostFollowRedirects(webAppUrl, payload.toString())
-            val root = json.parseToJsonElement(respBody).jsonObject
+            val root = parseJsonObjectOrThrow(respBody)
             val ok = root["ok"]?.asBool() == true
             if (!ok) {
                 return@withContext CloudBackupSaveResult(
@@ -224,7 +399,7 @@ class GoogleSheetsClient {
             val sep = if (webAppUrl.contains("?")) "&" else "?"
             val url = "${webAppUrl}${sep}action=getBackup"
             val respBody = httpGetFollowRedirects(url)
-            val root = json.parseToJsonElement(respBody).jsonObject
+            val root = parseJsonObjectOrThrow(respBody)
             val ok = root["ok"]?.asBool() == true
             if (!ok) {
                 return@withContext CloudBackupLoadResult(
@@ -240,22 +415,130 @@ class GoogleSheetsClient {
             )
         }
 
+    companion object {
+        const val APPS_SCRIPT_PROFILES_SNIPPET = """// === TrackPulse Coach: Drive-Ordner Profile-Sync + Übersicht-Update ===
+// 1. In doGet(e) ergänzen (vor der normalen Sheets-Abfrage):
+//    if (e && e.parameter && e.parameter.action === "getProfiles") {
+//      return handleGetProfiles_(e.parameter.folderId);
+//    }
+// 2. In doPost(e) ergänzen (nach JSON.parse(e.postData.contents)):
+//    if (data && data.action === "saveProfiles") {
+//      return handleSaveProfiles_(data);
+//    }
+
+const DEFAULT_PROFILES_FOLDER_ID = "1EQ_1u6Z9udW73ZvBPJ-RAxGy6YBObHxy";
+const PROFILES_FILE_NAME = "trackpulse_profiles.json";
+
+function handleGetProfiles_(folderId) {
+  const fid = (folderId || DEFAULT_PROFILES_FOLDER_ID).trim();
+  const folder = DriveApp.getFolderById(fid);
+  const files = folder.getFilesByName(PROFILES_FILE_NAME);
+  if (!files.hasNext()) {
+    return ContentService.createTextOutput(JSON.stringify({
+      ok: true, notFound: true, folderId: fid, fileName: PROFILES_FILE_NAME
+    })).setMimeType(ContentService.MimeType.JSON);
+  }
+  const file = files.next();
+  const parsed = JSON.parse(file.getBlob().getDataAsString("UTF-8"));
+  return ContentService.createTextOutput(JSON.stringify({
+    ok: true,
+    folderId: fid,
+    fileName: file.getName(),
+    updatedAt: Utilities.formatDate(file.getLastUpdated(), Session.getScriptTimeZone(), "dd.MM.yyyy HH:mm"),
+    data: parsed
+  })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleSaveProfiles_(data) {
+  const fid = (data.folderId || DEFAULT_PROFILES_FOLDER_ID).trim();
+  const folder = DriveApp.getFolderById(fid);
+  const payload = {
+    schemaVersion: 1,
+    updatedAt: data.updatedAt || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "dd.MM.yyyy HH:mm"),
+    folderId: fid,
+    profiles: data.profiles || [],
+    sensorMapping: data.sensorMapping || {},
+    athletesBySensor: data.athletesBySensor || {}
+  };
+  const content = JSON.stringify(payload, null, 2);
+  const files = folder.getFilesByName(PROFILES_FILE_NAME);
+  let file;
+  if (files.hasNext()) {
+    file = files.next();
+    file.setContent(content);
+  } else {
+    file = folder.createFile(PROFILES_FILE_NAME, content, MimeType.PLAIN_TEXT);
+  }
+
+  // Optional: Athleten-Spalte in Tabellenblatt "Übersicht" aktualisieren
+  let overviewUpdated = 0;
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss ? ss.getSheetByName("Übersicht") : null;
+  if (sheet && data.athletesBySensor) {
+    const vals = sheet.getDataRange().getValues();
+    for (let r = 0; r < vals.length; r++) {
+      const sensor = String(vals[r][0] || "").trim();
+      if (sensor && Object.prototype.hasOwnProperty.call(data.athletesBySensor, sensor)) {
+        const nextName = String(data.athletesBySensor[sensor] || "").trim();
+        if (String(vals[r][1] || "").trim() !== nextName) {
+          sheet.getRange(r + 1, 2).setValue(nextName);
+          overviewUpdated++;
+        }
+      }
+    }
+  }
+
+  return ContentService.createTextOutput(JSON.stringify({
+    ok: true,
+    action: "saveProfiles",
+    folderId: fid,
+    fileName: file.getName(),
+    profilesSaved: payload.profiles.length,
+    overviewUpdated: overviewUpdated,
+    savedAt: payload.updatedAt
+  })).setMimeType(ContentService.MimeType.JSON);
+}"""
+    }
+
+    private fun parseJsonObjectOrThrow(raw: String): JsonObject {
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("<")) {
+            val lower = trimmed.lowercase()
+            val hint = when {
+                lower.contains("accounts.google.com") || lower.contains("sign in") || lower.contains("anmelden") ->
+                    "Google-Login-Seite erhalten – Web-App muss auf „Zugriff: Jeder“ bereitgestellt sein."
+                lower.contains("script function not found") || lower.contains("doget") ->
+                    "doGet() im Apps Script nicht gefunden – neue Bereitstellung prüfen."
+                else ->
+                    "HTML statt JSON erhalten – Web-App-URL, ?token= und Bereitstellung prüfen."
+            }
+            throw IllegalStateException(hint)
+        }
+        return try {
+            json.parseToJsonElement(trimmed).jsonObject
+        } catch (e: Exception) {
+            throw IllegalStateException("Ungültige JSON-Antwort: ${trimmed.take(120)}")
+        }
+    }
+
     private fun httpGetFollowRedirects(urlStr: String): String {
         var currentUrl = urlStr
-        repeat(6) {
+        repeat(8) {
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 instanceFollowRedirects = false
                 connectTimeout = 15000
                 readTimeout = 25000
                 setRequestProperty("Cache-Control", "no-store")
+                setRequestProperty("Accept", "application/json, text/plain, */*")
+                setRequestProperty("User-Agent", "TrackPulseCoach-Android/1.0")
             }
             try {
                 val code = conn.responseCode
                 if (code in 300..399) {
                     val loc = conn.getHeaderField("Location")
                         ?: throw IllegalStateException("Redirect ohne Location ($code)")
-                    currentUrl = loc
+                    currentUrl = URL(URL(currentUrl), loc).toString()
                 } else {
                     val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
                     val text = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
@@ -277,6 +560,8 @@ class GoogleSheetsClient {
             connectTimeout = 15000
             readTimeout = 30000
             setRequestProperty("Content-Type", "text/plain;charset=utf-8")
+            setRequestProperty("Accept", "application/json, text/plain, */*")
+            setRequestProperty("User-Agent", "TrackPulseCoach-Android/1.0")
         }
         try {
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body) }
@@ -285,8 +570,9 @@ class GoogleSheetsClient {
             if (code in 300..399) {
                 val loc = conn.getHeaderField("Location")
                     ?: throw IllegalStateException("Redirect ohne Location ($code)")
+                val resolved = URL(URL(urlStr), loc).toString()
                 conn.disconnect()
-                return httpGetFollowRedirects(loc)
+                return httpGetFollowRedirects(resolved)
             }
             val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
             val text = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
@@ -298,9 +584,15 @@ class GoogleSheetsClient {
     }
 
     private fun JsonElement.asStr(): String? = (this as? JsonPrimitive)?.contentOrNull
-    private fun JsonElement.asBool(): Boolean? = (this as? JsonPrimitive)?.booleanOrNull
+    private fun JsonElement.asBool(): Boolean? {
+        val p = this as? JsonPrimitive ?: return null
+        return p.booleanOrNull ?: p.contentOrNull?.equals("true", ignoreCase = true)
+    }
     private fun JsonElement.asIntOrNull(): Int? {
         val p = this as? JsonPrimitive ?: return null
-        return p.intOrNull ?: p.doubleOrNull?.toInt() ?: p.contentOrNull?.toIntOrNull()
+        p.intOrNull?.let { return it }
+        p.doubleOrNull?.let { return kotlin.math.round(it).toInt() }
+        val normalized = p.contentOrNull?.trim()?.replace(',', '.') ?: return null
+        return normalized.toDoubleOrNull()?.let { kotlin.math.round(it).toInt() }
     }
 }

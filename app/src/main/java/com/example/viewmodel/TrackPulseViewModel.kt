@@ -28,8 +28,11 @@ import com.example.network.RawArchivePayload
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -52,9 +55,13 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
     private val _uiState = MutableStateFlow(TrackPulseUiState())
     val uiState: StateFlow<TrackPulseUiState> = _uiState.asStateFlow()
 
+    private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
+
     private var swTickJob: Job? = null
     private var demoJob: Job? = null
     private var hrvJob: Job? = null
+    private var profileAutoSyncJob: Job? = null
     private val staggeredJobs = mutableListOf<Job>()
 
     private val rrStore = ConcurrentHashMap<String, RrSensorData>()
@@ -73,8 +80,24 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
 
     init {
         val loaded = storage.loadState()
-        _uiState.update { it.copy(persisted = loaded) }
-        syncFromGoogleSheets(isAuto = true)
+        val initialStatus = when {
+            loaded.pendingProfileSync -> ProfileSyncStatus.PENDING
+            loaded.lastProfilesSyncAt.isNotBlank() -> ProfileSyncStatus.SYNCED
+            else -> ProfileSyncStatus.IDLE
+        }
+        val initialMsg = when {
+            loaded.pendingProfileSync -> "Lokale Profiländerungen warten auf Drive-Abgleich…"
+            loaded.lastProfilesSyncAt.isNotBlank() -> "Zuletzt mit Drive abgeglichen: ${loaded.lastProfilesSyncAt}"
+            else -> ""
+        }
+        _uiState.update {
+            it.copy(
+                persisted = loaded,
+                profileSyncStatus = initialStatus,
+                profileSyncMessage = initialMsg
+            )
+        }
+        syncCloudOnStartup()
     }
 
     private fun updatePersisted(transform: (PersistedAppState) -> PersistedAppState) {
@@ -86,7 +109,7 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun showToast(msg: String) {
-        _uiState.update { it.copy(toastMessage = msg) }
+        _toastEvents.tryEmit(msg)
     }
 
     fun consumeToast() {
@@ -1097,9 +1120,29 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(historyFilterSensor = sensor) }
     }
 
+    private fun normalizeWebAppUrl(raw: String): String {
+        val cleaned = raw.replace(Regex("""\s+"""), "")
+        return if (cleaned.startsWith("script.google.com/")) "https://$cleaned" else cleaned
+    }
+
     fun saveSheetsWebAppUrl(url: String) {
-        val trimmed = url.trim()
-        updatePersisted { it.copy(sheetsWebAppUrl = trimmed) }
+        val cleaned = normalizeWebAppUrl(url)
+        updatePersisted { it.copy(sheetsWebAppUrl = cleaned) }
+    }
+
+    fun saveDriveFolderId(rawInput: String) {
+        val extracted = TrackPulseStorage.extractDriveFolderId(rawInput)
+        updatePersisted { it.copy(driveFolderId = extracted) }
+    }
+
+    fun resetDriveFolderIdToDefault() {
+        updatePersisted { it.copy(driveFolderId = TrackPulseConstants.DEFAULT_DRIVE_FOLDER_ID) }
+        showToast("Standard-Drive-Ordner wiederhergestellt.")
+    }
+
+    fun copyAppsScriptProfilesSnippet() {
+        _uiState.update { it.copy(pendingClipboardText = GoogleSheetsClient.APPS_SCRIPT_PROFILES_SNIPPET) }
+        showToast("📋 Apps-Script-Code für Drive-Ordner & Übersicht kopiert!")
     }
 
     fun updateHistoryNote(id: String, newNote: String) {
@@ -1117,136 +1160,519 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         showToast("Historie geleert.")
     }
 
-    fun syncFromGoogleSheets(isAuto: Boolean) {
-        val url = _uiState.value.persisted.sheetsWebAppUrl.trim()
+    /**
+     * Cloud-First startup sequence:
+     * 1) Push any pending offline profile edits first so no local changes are lost.
+     * 2) Load full athlete profiles + sensor mappings from Google Drive target folder.
+     * 3) Load History + Übersicht from Google Sheets first (preserving unsynced local sessions).
+     */
+    fun syncCloudOnStartup() {
+        val st = _uiState.value.persisted
+        val url = normalizeWebAppUrl(st.sheetsWebAppUrl)
         if (!url.startsWith("https://script.google.com/")) {
             _uiState.update {
-                it.copy(sheetsSyncBadgeText = "Sheets: keine URL", sheetsSyncBadgeType = "warn")
+                it.copy(
+                    startupSyncRunning = false,
+                    startupSyncBannerText = "",
+                    sheetsSyncBadgeText = "Sheets: keine URL",
+                    sheetsSyncBadgeType = "warn",
+                    profileSyncStatus = if (st.pendingProfileSync) ProfileSyncStatus.PENDING else ProfileSyncStatus.IDLE,
+                    profileSyncMessage = if (st.pendingProfileSync) {
+                        "Lokale Änderungen vorgemerkt – Web-App-URL für Drive-Sync eintragen."
+                    } else {
+                        "Web-App-URL eintragen für automatischen Start-Abgleich mit Drive & Sheets."
+                    }
+                )
             }
-            if (!isAuto) showToast("⚠️ Bitte zuerst die Google Apps Script Web-App-URL im Tab Historie eintragen.")
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    startupSyncRunning = true,
+                    startupSyncBannerText = "Cloud-Startabgleich: Lade Profile aus Google Drive & Historie aus Google Sheets…"
+                )
+            }
+
+            // 1. Flush offline-pending profile changes before pulling from Drive
+            if (_uiState.value.persisted.pendingProfileSync) {
+                pushProfilesToCloudSuspend(silent = true)
+            }
+
+            // 2. Load full profiles & sensor mapping from Google Drive folder
+            val driveOutcome = loadProfilesFromDriveSuspend(isAuto = true)
+
+            // 3. Load History & Übersicht from Google Sheets first
+            val sheetsSyncedAthletes = syncFromGoogleSheetsSuspend(
+                isAuto = true,
+                preferDriveProfiles = driveOutcome.loadedProfiles
+            )
+
+            // If Drive had no profile file yet, seed Drive automatically from imported Sheets profiles
+            if (driveOutcome.notFound && sheetsSyncedAthletes > 0 && _uiState.value.persisted.profiles.isNotEmpty()) {
+                pushProfilesToCloudSuspend(silent = true)
+            }
+
+            refreshActiveAthleteDisplayNames()
+
+            _uiState.update {
+                it.copy(
+                    startupSyncRunning = false,
+                    startupSyncBannerText = ""
+                )
+            }
+        }
+    }
+
+    private data class DriveLoadOutcome(
+        val loadedProfiles: Boolean,
+        val notFound: Boolean
+    )
+
+    fun syncProfilesFromDriveNow() {
+        viewModelScope.launch {
+            val outcome = loadProfilesFromDriveSuspend(isAuto = false)
+            if (outcome.loadedProfiles) {
+                refreshActiveAthleteDisplayNames()
+            }
+        }
+    }
+
+    fun pushProfilesToDriveNow() {
+        profileAutoSyncJob?.cancel()
+        viewModelScope.launch {
+            pushProfilesToCloudSuspend(silent = false)
+        }
+    }
+
+    private suspend fun loadProfilesFromDriveSuspend(isAuto: Boolean): DriveLoadOutcome {
+        val persisted = _uiState.value.persisted
+        val url = normalizeWebAppUrl(persisted.sheetsWebAppUrl)
+        val folderId = persisted.driveFolderId.ifBlank { TrackPulseConstants.DEFAULT_DRIVE_FOLDER_ID }
+        if (!url.startsWith("https://script.google.com/")) {
+            if (!isAuto) showToast("⚠️ Bitte zuerst eine gültige Apps-Script-Web-App-URL eintragen.")
+            return DriveLoadOutcome(loadedProfiles = false, notFound = false)
+        }
+
+        _uiState.update {
+            it.copy(
+                profileSyncStatus = ProfileSyncStatus.LOADING,
+                profileSyncMessage = "Lade Profile aus Drive-Ordner $folderId…"
+            )
+        }
+
+        return try {
+            val res = sheetsClient.fetchProfilesFromDrive(url, folderId)
+            if (!res.ok) throw IllegalStateException(res.error ?: "Unbekannte Antwort")
+
+            if (res.notFound) {
+                _uiState.update {
+                    it.copy(
+                        profileSyncStatus = ProfileSyncStatus.IDLE,
+                        profileSyncUsedFallback = res.usedFallback,
+                        profileSyncMessage = "Noch keine Profildatei im Drive-Ordner – wird bei der nächsten Änderung automatisch erstellt."
+                    )
+                }
+                if (!isAuto) showToast("Noch keine trackpulse_profiles.json im Zielordner vorhanden.")
+                return DriveLoadOutcome(loadedProfiles = false, notFound = true)
+            }
+
+            val parsed = storage.parseProfilesJson(res.profilesJson)
+            if (parsed.profiles.isEmpty()) {
+                _uiState.update {
+                    it.copy(
+                        profileSyncStatus = ProfileSyncStatus.IDLE,
+                        profileSyncUsedFallback = res.usedFallback,
+                        profileSyncMessage = "Drive-Datei enthält noch keine Profile."
+                    )
+                }
+                return DriveLoadOutcome(loadedProfiles = false, notFound = true)
+            }
+
+            val nowStr = TrackPulseMath.formatTimeDE(Date())
+            updatePersisted { cur ->
+                val mergedMapping = cur.sensorMapping.toMutableMap()
+                parsed.sensorMapping.forEach { (sensor, profId) ->
+                    mergedMapping[sensor] = profId
+                }
+                // Also honor athletesBySensor if sensorMapping was blank for a sensor
+                parsed.athletesBySensor.forEach { (sensor, athName) ->
+                    if (mergedMapping[sensor].isNullOrEmpty() && athName.isNotBlank()) {
+                        val match = parsed.profiles.find { it.name.trim().equals(athName.trim(), ignoreCase = true) }
+                        if (match != null) mergedMapping[sensor] = match.id
+                    }
+                }
+                TrackPulseConstants.KNOWN_SENSORS.forEach { s -> mergedMapping.putIfAbsent(s, "") }
+
+                cur.copy(
+                    profiles = parsed.profiles,
+                    sensorMapping = mergedMapping,
+                    pendingProfileSync = false,
+                    lastProfilesSyncAt = nowStr
+                )
+            }
+
+            val fallbackHint = if (res.usedFallback) " (Fallback: getBackup)" else ""
+            _uiState.update {
+                it.copy(
+                    profileSyncStatus = ProfileSyncStatus.SYNCED,
+                    profileSyncUsedFallback = res.usedFallback,
+                    profileSyncMessage = "Aus Drive geladen ($nowStr) · ${parsed.profiles.size} Profile$fallbackHint"
+                )
+            }
+            if (!isAuto) {
+                showToast("☁️ ${parsed.profiles.size} Profil(e) aus Google Drive geladen.")
+            }
+            DriveLoadOutcome(loadedProfiles = true, notFound = false)
+        } catch (e: Exception) {
+            val msg = e.message ?: e::class.java.simpleName
+            _uiState.update {
+                it.copy(
+                    profileSyncStatus = if (it.persisted.pendingProfileSync) ProfileSyncStatus.PENDING else ProfileSyncStatus.ERROR,
+                    profileSyncMessage = "Drive-Laden fehlgeschlagen: $msg"
+                )
+            }
+            if (!isAuto) showToast("⚠️ Drive-Profile laden fehlgeschlagen: $msg")
+            DriveLoadOutcome(loadedProfiles = false, notFound = false)
+        }
+    }
+
+    private fun scheduleAutoSaveProfilesToDrive() {
+        updatePersisted { it.copy(pendingProfileSync = true) }
+        profileAutoSyncJob?.cancel()
+
+        val url = normalizeWebAppUrl(_uiState.value.persisted.sheetsWebAppUrl)
+        if (!url.startsWith("https://script.google.com/")) {
+            _uiState.update {
+                it.copy(
+                    profileSyncStatus = ProfileSyncStatus.PENDING,
+                    profileSyncMessage = "Lokal gespeichert – Web-App-URL eintragen für automatisches Speichern in Drive."
+                )
+            }
             return
         }
 
         _uiState.update {
-            it.copy(isSheetsSyncing = true, sheetsSyncBadgeText = "Sheets lädt…", sheetsSyncBadgeType = "neutral")
+            it.copy(
+                profileSyncStatus = ProfileSyncStatus.SAVING,
+                profileSyncMessage = "Speichere Änderungen automatisch in Drive & Sheets…"
+            )
         }
 
-        viewModelScope.launch {
-            try {
-                val data = sheetsClient.fetchFromSheets(url)
-                if (!data.ok) throw IllegalStateException(data.error ?: "Unbekannter Fehler")
+        profileAutoSyncJob = viewModelScope.launch {
+            delay(800L)
+            pushProfilesToCloudSuspend(silent = false)
+        }
+    }
 
-                var athletesSynced = 0
-                var totalRows = 0
-
-                updatePersisted { cur ->
-                    val profiles = cur.profiles.toMutableList()
-                    val mapping = cur.sensorMapping.toMutableMap()
-
-                    data.athletes.forEach { (sensorName, rawName) ->
-                        val athName = rawName.trim()
-                        if (athName.isEmpty() || athName == "-" || athName == "–") return@forEach
-                        var prof = profiles.find { it.name.trim().equals(athName, ignoreCase = true) }
-                        if (prof == null) {
-                            prof = AthleteProfile(
-                                id = "prof_sheets_${sensorName}_${UUID.randomUUID().toString().take(4)}",
-                                name = athName,
-                                maxHr = 195,
-                                restHr = 55,
-                                note = "Aus Google Sheets Übersicht"
-                            )
-                            profiles.add(prof)
-                        }
-                        mapping[sensorName] = prof.id
-                        athletesSynced++
-                    }
-
-                    if (cur.autoAssignLast3 && profiles.isNotEmpty()) {
-                        val lastThree = profiles.takeLast(3)
-                        TrackPulseConstants.KNOWN_SENSORS.forEachIndexed { idx, sensor ->
-                            if (mapping[sensor].isNullOrEmpty() && idx < lastThree.size) {
-                                mapping[sensor] = lastThree[idx].id
-                            }
-                        }
-                    }
-
-                    val history = cur.history.toMutableList()
-                    val refs = cur.sheetsRefs.toMutableMap()
-                    val incRefs = cur.sheetsIncompleteRefs.toMutableMap()
-
-                    data.sessions.forEach { (sensorName, rows) ->
-                        val completeSet = LinkedHashSet<String>()
-                        val incompleteSet = LinkedHashSet<String>()
-                        val mappedProf = profiles.find { it.id == mapping[sensorName] }
-
-                        rows.forEach { r ->
-                            val dateStr = r.date.trim()
-                            if (dateStr.isEmpty() || TrackPulseMath.isBeforeSyncStart(dateStr)) return@forEach
-                            val timeStr = r.time.trim().take(5)
-                            val key = TrackPulseMath.makeDateTimeKey(dateStr, timeStr)
-                            val hasSheetHrData = ((r.avgHr ?: 0) > 0) || (r.samplesCount > 0)
-                            if (hasSheetHrData) completeSet.add(key) else incompleteSet.add(key)
-                            totalRows++
-
-                            val existingIdx = history.indexOfFirst {
-                                it.sensor == sensorName && TrackPulseMath.makeDateTimeKey(it.date, it.time) == key
-                            }
-                            if (existingIdx >= 0 && !hasSheetHrData && ((history[existingIdx].avgHr ?: 0) > 0 || history[existingIdx].samplesCount > 0)) {
-                                return@forEach
-                            }
-                            val existing = if (existingIdx >= 0) history[existingIdx] else null
-                            val sheetEntry = HistorySession(
-                                id = existing?.id ?: "gs_${sensorName}_${dateStr}_$timeStr",
-                                sensor = sensorName,
-                                athleteName = mappedProf?.name ?: existing?.athleteName.orEmpty(),
-                                date = dateStr,
-                                time = timeStr,
-                                source = r.source.ifBlank { "Google Sheets" },
-                                title = r.title.ifBlank { if (mappedProf != null) "Einheit – ${mappedProf.name}" else "Einheit" },
-                                duration = r.duration,
-                                distance = r.distance,
-                                avgHr = r.avgHr,
-                                maxHr = r.maxHr,
-                                minHr = r.minHr,
-                                samplesCount = r.samplesCount,
-                                samples = existing?.samples.orEmpty(),
-                                notes = r.notes
-                            )
-                            if (existingIdx >= 0) history[existingIdx] = sheetEntry else history.add(sheetEntry)
-                        }
-                        refs[sensorName] = completeSet.toList()
-                        incRefs[sensorName] = incompleteSet.toList()
-                    }
-
-                    history.sortByDescending { TrackPulseMath.parseGermanDateTimeToMs(it.date, it.time) }
-                    cur.copy(
-                        profiles = profiles,
-                        sensorMapping = mapping,
-                        history = history,
-                        sheetsRefs = refs,
-                        sheetsIncompleteRefs = incRefs
-                    )
-                }
-
-                val nowStr = TrackPulseMath.formatTimeDE(Date())
-                _uiState.update {
-                    it.copy(
-                        isSheetsSyncing = false,
-                        sheetsSyncBadgeText = "Sheets Sync $nowStr ($totalRows)",
-                        sheetsSyncBadgeType = "ok"
-                    )
-                }
-                if (!isAuto) showToast("☁️ Google Sheets geladen: $totalRows Einheiten · $athletesSynced Athlet(en)")
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isSheetsSyncing = false,
-                        sheetsSyncBadgeText = "Sync offline",
-                        sheetsSyncBadgeType = "warn"
-                    )
-                }
-                if (!isAuto) showToast("⚠️ Sheets-Abruf fehlgeschlagen: ${e.message}")
+    private suspend fun pushProfilesToCloudSuspend(silent: Boolean): Boolean {
+        val persisted = _uiState.value.persisted
+        val url = normalizeWebAppUrl(persisted.sheetsWebAppUrl)
+        val folderId = persisted.driveFolderId.ifBlank { TrackPulseConstants.DEFAULT_DRIVE_FOLDER_ID }
+        if (!url.startsWith("https://script.google.com/")) {
+            _uiState.update {
+                it.copy(
+                    profileSyncStatus = ProfileSyncStatus.PENDING,
+                    profileSyncMessage = "Ausstehend – bitte gültige Apps-Script-Web-App-URL eintragen."
+                )
             }
+            if (!silent) showToast("⚠️ Web-App-URL fehlt – lokal gespeichert.")
+            return false
+        }
+
+        _uiState.update {
+            it.copy(
+                profileSyncStatus = ProfileSyncStatus.SAVING,
+                profileSyncMessage = "Speichere Profile im Drive-Ordner & aktualisiere Übersicht…"
+            )
+        }
+
+        val athletesBySensor = LinkedHashMap<String, String>()
+        val sensorsToMap = (TrackPulseConstants.KNOWN_SENSORS + persisted.sensorMapping.keys).distinct()
+        sensorsToMap.forEach { sensor ->
+            val prof = TrackPulseMath.getAthleteForSensor(persisted, sensor)
+            athletesBySensor[sensor] = prof?.name.orEmpty()
+        }
+
+        val nowStamp = "${TrackPulseMath.formatDateDE(Date())} ${TrackPulseMath.formatTimeDE(Date())}"
+        val nowTimeOnly = TrackPulseMath.formatTimeDE(Date())
+        val fallbackBackupJson = storage.exportBackupJson(persisted, stripWebAppUrl = true)
+
+        return try {
+            val res = sheetsClient.saveProfilesToDriveAndSheets(
+                webAppUrl = url,
+                folderId = folderId,
+                profiles = persisted.profiles,
+                sensorMapping = persisted.sensorMapping,
+                athletesBySensor = athletesBySensor,
+                updatedAt = nowStamp,
+                fallbackFullBackupJson = fallbackBackupJson
+            )
+            if (!res.ok) throw IllegalStateException(res.error ?: "Unbekannte Antwort")
+
+            updatePersisted { cur ->
+                cur.copy(
+                    pendingProfileSync = false,
+                    lastProfilesSyncAt = nowTimeOnly
+                )
+            }
+
+            val overviewHint = if (res.overviewUpdated > 0) " · Übersicht (${res.overviewUpdated}) aktualisiert" else ""
+            val fallbackHint = if (res.usedFallback) " (Fallback: saveBackup – Apps Script ggf. erweitern)" else ""
+            _uiState.update {
+                it.copy(
+                    profileSyncStatus = ProfileSyncStatus.SYNCED,
+                    profileSyncUsedFallback = res.usedFallback,
+                    profileSyncMessage = "Automatisch gespeichert ($nowTimeOnly) · ${persisted.profiles.size} Profile$overviewHint$fallbackHint"
+                )
+            }
+            if (!silent) {
+                showToast(
+                    if (res.usedFallback) "☁️ Profile per Backup-Fallback in Drive gespeichert."
+                    else "☁️ Profile in Drive & Übersicht gespeichert."
+                )
+            }
+            true
+        } catch (e: Exception) {
+            val msg = e.message ?: e::class.java.simpleName
+            updatePersisted { it.copy(pendingProfileSync = true) }
+            _uiState.update {
+                it.copy(
+                    profileSyncStatus = ProfileSyncStatus.PENDING,
+                    profileSyncMessage = "Offline/Fehler – Änderung vorgemerkt: $msg"
+                )
+            }
+            if (!silent) showToast("⚠️ Drive-Auto-Sync fehlgeschlagen (vorgemerkt): $msg")
+            false
+        }
+    }
+
+    private fun refreshActiveAthleteDisplayNames() {
+        val persisted = _uiState.value.persisted
+        _uiState.update { st ->
+            if (st.activeAthletes.isEmpty()) st
+            else st.copy(
+                activeAthletes = st.activeAthletes.map { a ->
+                    val mapped = TrackPulseMath.getAthleteForSensor(persisted, a.sensorName)
+                    if (mapped != null) a.copy(displayName = mapped.name) else a
+                }
+            )
+        }
+    }
+
+    fun syncFromGoogleSheets(isAuto: Boolean) {
+        viewModelScope.launch {
+            syncFromGoogleSheetsSuspend(isAuto = isAuto, preferDriveProfiles = false)
+            refreshActiveAthleteDisplayNames()
+        }
+    }
+
+    private suspend fun syncFromGoogleSheetsSuspend(
+        isAuto: Boolean,
+        preferDriveProfiles: Boolean
+    ): Int {
+        val url = normalizeWebAppUrl(_uiState.value.persisted.sheetsWebAppUrl)
+        if (!url.startsWith("https://script.google.com/")) {
+            _uiState.update {
+                it.copy(
+                    sheetsSyncBadgeText = "Sheets: keine URL",
+                    sheetsSyncBadgeType = "warn",
+                    sheetsSyncFeedback = if (!isAuto) {
+                        ExportFeedback(
+                            isWarning = true,
+                            title = "Keine gültige Google Apps Script Web-App-URL",
+                            detail = "Bitte trage oben deine Web-App-URL ein (https://script.google.com/macros/s/.../exec?token=...) und tippe erneut auf „Live aus Sheets abrufen“."
+                        )
+                    } else it.sheetsSyncFeedback
+                )
+            }
+            if (!isAuto) showToast("⚠️ Bitte zuerst die Google Apps Script Web-App-URL eintragen.")
+            return 0
+        }
+
+        _uiState.update {
+            it.copy(
+                isSheetsSyncing = true,
+                sheetsSyncBadgeText = "Sheets lädt…",
+                sheetsSyncBadgeType = "neutral",
+                sheetsSyncFeedback = if (!isAuto) {
+                    ExportFeedback(
+                        title = "⏳ Verbindung zu Google Sheets…",
+                        detail = "Rufe Einheiten und Athleten-Zuordnungen ab."
+                    )
+                } else it.sheetsSyncFeedback
+            )
+        }
+
+        return try {
+            val data = sheetsClient.fetchFromSheets(url)
+            if (!data.ok) throw IllegalStateException(data.error ?: "Unbekannter Fehler")
+
+            var athletesSynced = 0
+            var totalRows = 0
+            var skippedOldRows = 0
+            var localUnsyncedCount = 0
+            val nowStr = TrackPulseMath.formatTimeDE(Date())
+
+            updatePersisted { cur ->
+                val profiles = cur.profiles.toMutableList()
+                val mapping = cur.sensorMapping.toMutableMap()
+
+                data.athletes.forEach { (sensorName, rawName) ->
+                    val athName = rawName.trim()
+                    if (athName.isEmpty() || athName == "-" || athName == "–") return@forEach
+                    var prof = profiles.find { it.name.trim().equals(athName, ignoreCase = true) }
+                    if (prof == null) {
+                        prof = AthleteProfile(
+                            id = "prof_sheets_${sensorName}_${UUID.randomUUID().toString().take(4)}",
+                            name = athName,
+                            maxHr = 195,
+                            restHr = 55,
+                            note = "Aus Google Sheets Übersicht"
+                        )
+                        profiles.add(prof)
+                    }
+                    // If Drive already provided an explicit sensor mapping for this sensor, keep Drive's choice
+                    if (!preferDriveProfiles || mapping[sensorName].isNullOrEmpty()) {
+                        mapping[sensorName] = prof.id
+                    }
+                    athletesSynced++
+                }
+
+                if (cur.autoAssignLast3 && profiles.isNotEmpty()) {
+                    val lastThree = profiles.takeLast(3)
+                    TrackPulseConstants.KNOWN_SENSORS.forEachIndexed { idx, sensor ->
+                        if (mapping[sensor].isNullOrEmpty() && idx < lastThree.size) {
+                            mapping[sensor] = lastThree[idx].id
+                        }
+                    }
+                }
+
+                // Cloud-First History Merge:
+                // 1) Start with existing local history indexed by (sensor + date/time key) to preserve local raw 0x22 samples
+                // 2) Replace/add all rows returned by Google Sheets first
+                // 3) Keep any local sessions that are NOT in Google Sheets yet (unsynced local workouts)
+                val existingByKey = LinkedHashMap<String, HistorySession>()
+                cur.history.forEach { h ->
+                    val composite = "${h.sensor}|${TrackPulseMath.makeDateTimeKey(h.date, h.time)}"
+                    existingByKey.putIfAbsent(composite, h)
+                }
+
+                val mergedHistory = mutableListOf<HistorySession>()
+                val remoteCompositeKeys = HashSet<String>()
+                val refs = cur.sheetsRefs.toMutableMap()
+                val incRefs = cur.sheetsIncompleteRefs.toMutableMap()
+
+                data.sessions.forEach { (sensorName, rows) ->
+                    val completeSet = LinkedHashSet<String>()
+                    val incompleteSet = LinkedHashSet<String>()
+                    val mappedProf = profiles.find { it.id == mapping[sensorName] }
+
+                    rows.forEach { r ->
+                        val dateStr = r.date.trim()
+                        if (dateStr.isEmpty()) return@forEach
+                        if (TrackPulseMath.isBeforeSyncStart(dateStr)) {
+                            skippedOldRows++
+                            return@forEach
+                        }
+                        val timeStr = r.time.trim().take(5)
+                        val key = TrackPulseMath.makeDateTimeKey(dateStr, timeStr)
+                        val composite = "$sensorName|$key"
+                        val hasSheetHrData = ((r.avgHr ?: 0) > 0) || (r.samplesCount > 0)
+                        if (hasSheetHrData) completeSet.add(key) else incompleteSet.add(key)
+                        totalRows++
+                        remoteCompositeKeys.add(composite)
+
+                        val existing = existingByKey[composite]
+                        if (existing != null && !hasSheetHrData && ((existing.avgHr ?: 0) > 0 || existing.samplesCount > 0)) {
+                            // Keep richer local 0x22 session rather than overwriting with an empty 0x21 Sheets placeholder
+                            mergedHistory.add(existing)
+                        } else {
+                            mergedHistory.add(
+                                HistorySession(
+                                    id = existing?.id ?: "gs_${sensorName}_${dateStr}_$timeStr",
+                                    sensor = sensorName,
+                                    athleteName = mappedProf?.name ?: existing?.athleteName.orEmpty(),
+                                    date = dateStr,
+                                    time = timeStr,
+                                    source = r.source.ifBlank { "Google Sheets" },
+                                    title = r.title.ifBlank { if (mappedProf != null) "Einheit – ${mappedProf.name}" else "Einheit" },
+                                    duration = r.duration,
+                                    distance = r.distance,
+                                    avgHr = r.avgHr,
+                                    maxHr = r.maxHr,
+                                    minHr = r.minHr,
+                                    samplesCount = r.samplesCount,
+                                    samples = existing?.samples.orEmpty(),
+                                    avgCadence = existing?.avgCadence,
+                                    maxCadence = existing?.maxCadence,
+                                    hrv = existing?.hrv,
+                                    notes = r.notes
+                                )
+                            )
+                        }
+                    }
+                    refs[sensorName] = completeSet.toList()
+                    incRefs[sensorName] = incompleteSet.toList()
+                }
+
+                // Preserve local unsynced sessions (not yet present in Google Sheets)
+                cur.history.forEach { localItem ->
+                    val key = TrackPulseMath.makeDateTimeKey(localItem.date, localItem.time)
+                    val composite = "${localItem.sensor}|$key"
+                    if (composite !in remoteCompositeKeys) {
+                        val wasPreviouslyInSheets = localItem.id.startsWith("gs_")
+                        if (!wasPreviouslyInSheets) {
+                            mergedHistory.add(localItem)
+                            localUnsyncedCount++
+                        }
+                    }
+                }
+
+                mergedHistory.sortByDescending { TrackPulseMath.parseGermanDateTimeToMs(it.date, it.time) }
+                cur.copy(
+                    profiles = profiles,
+                    sensorMapping = mapping,
+                    history = mergedHistory,
+                    sheetsRefs = refs,
+                    sheetsIncompleteRefs = incRefs,
+                    lastHistorySyncAt = nowStr
+                )
+            }
+
+            val oldHint = if (skippedOldRows > 0) " ($skippedOldRows vor ${TrackPulseConstants.SYNC_START_DATE} ignoriert)" else ""
+            val localHint = if (localUnsyncedCount > 0) " · $localUnsyncedCount lokale neue Einheit(en) behalten" else ""
+            val sensorKeysTxt = data.sessions.keys.joinToString(", ").ifBlank { "keine Sensor-Tabs" }
+            _uiState.update {
+                it.copy(
+                    isSheetsSyncing = false,
+                    sheetsSyncBadgeText = "Sheets Sync $nowStr ($totalRows)",
+                    sheetsSyncBadgeType = "ok",
+                    sheetsSyncFeedback = ExportFeedback(
+                        title = "✅ Google Sheets abgeglichen ($nowStr)",
+                        detail = "$totalRows Cloud-Einheiten · $athletesSynced Athlet(en) geladen ($sensorKeysTxt)$localHint$oldHint."
+                    )
+                )
+            }
+            if (!isAuto) showToast("☁️ Google Sheets geladen: $totalRows Einheiten · $athletesSynced Athlet(en)")
+            athletesSynced
+        } catch (e: Exception) {
+            val msg = e.message ?: e::class.java.simpleName
+            _uiState.update {
+                it.copy(
+                    isSheetsSyncing = false,
+                    sheetsSyncBadgeText = "Sync offline",
+                    sheetsSyncBadgeType = "warn",
+                    sheetsSyncFeedback = ExportFeedback(
+                        isError = true,
+                        title = "❌ Sheets-Abruf fehlgeschlagen",
+                        detail = msg
+                    )
+                )
+            }
+            if (!isAuto) showToast("⚠️ Sheets-Abruf fehlgeschlagen: $msg")
+            0
         }
     }
 
@@ -1454,6 +1880,10 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
             }
             p.copy(sensorMapping = nextMap)
         }
+        refreshActiveAthleteDisplayNames()
+        if (lastThree.isNotEmpty()) {
+            scheduleAutoSaveProfilesToDrive()
+        }
         if (showFeedback) {
             showToast(if (lastThree.isNotEmpty()) "⚡ Letzte ${lastThree.size} Athleten zugeordnet!" else "Bitte zuerst Athleten-Profile anlegen.")
         }
@@ -1465,7 +1895,9 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setManualSensorMapping(sensor: String, profileId: String) {
         updatePersisted { p -> p.copy(sensorMapping = p.sensorMapping + (sensor to profileId)) }
-        showToast("Zuordnung für $sensor gespeichert.")
+        refreshActiveAthleteDisplayNames()
+        scheduleAutoSaveProfilesToDrive()
+        showToast("Zuordnung für $sensor gespeichert – Drive & Übersicht werden aktualisiert.")
     }
 
     fun addAthleteProfile(
@@ -1503,30 +1935,81 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
             }
             p.copy(profiles = updatedProfiles, sensorMapping = nextMap)
         }
-        showToast("👤 Profil \"$trimmed\" gespeichert.")
+        refreshActiveAthleteDisplayNames()
+        scheduleAutoSaveProfilesToDrive()
+        showToast("👤 Profil \"$trimmed\" gespeichert – Drive-Sync gestartet.")
     }
 
     fun startEditProfile(id: String?) {
         _uiState.update { it.copy(editingProfileId = id) }
     }
 
-    fun saveProfileBody(id: String, sex: String, weight: Double, age: Int) {
+    fun saveProfileFull(
+        id: String,
+        name: String,
+        maxHr: Int,
+        restHr: Int,
+        note: String,
+        sex: String,
+        weight: Double,
+        age: Int
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) {
+            showToast("Bitte einen gültigen Athleten-Namen eingeben.")
+            return
+        }
+        val safeMaxHr = maxHr.coerceIn(120, 230)
+        val safeRestHr = restHr.coerceIn(30, 110)
         val safeSex = if (sex == "w") "w" else "m"
         val safeWeight = weight.coerceIn(25.0, 200.0)
         val safeAge = age.coerceIn(8, 99)
-        var name = ""
+        val safeNote = note.trim()
+
         updatePersisted { p ->
-            p.copy(
-                profiles = p.profiles.map { prof ->
-                    if (prof.id == id) {
-                        name = prof.name
-                        prof.copy(sex = safeSex, weight = safeWeight, age = safeAge)
-                    } else prof
+            val oldProf = p.profiles.find { it.id == id }
+            val mappedSensors = p.sensorMapping.filterValues { it == id }.keys
+            val updatedProfiles = p.profiles.map { prof ->
+                if (prof.id == id) {
+                    prof.copy(
+                        name = trimmed,
+                        maxHr = safeMaxHr,
+                        restHr = safeRestHr,
+                        note = safeNote,
+                        sex = safeSex,
+                        weight = safeWeight,
+                        age = safeAge
+                    )
+                } else prof
+            }
+            val updatedHistory = if (oldProf != null && oldProf.name != trimmed) {
+                p.history.map { h ->
+                    if (h.sensor in mappedSensors || h.athleteName.equals(oldProf.name, ignoreCase = true)) {
+                        h.copy(athleteName = trimmed)
+                    } else h
                 }
-            )
+            } else p.history
+
+            p.copy(profiles = updatedProfiles, history = updatedHistory)
         }
         _uiState.update { it.copy(editingProfileId = null) }
-        showToast("✏️ $name: $safeSex · $safeWeight kg · $safeAge J. – Kalorien neu berechnet.")
+        refreshActiveAthleteDisplayNames()
+        scheduleAutoSaveProfilesToDrive()
+        showToast("✏️ $trimmed aktualisiert (Max $safeMaxHr · $safeSex · ${safeWeight.toInt()} kg · $safeAge J.) – Drive-Sync läuft.")
+    }
+
+    fun saveProfileBody(id: String, sex: String, weight: Double, age: Int) {
+        val existing = _uiState.value.persisted.profiles.find { it.id == id } ?: return
+        saveProfileFull(
+            id = id,
+            name = existing.name,
+            maxHr = existing.maxHr,
+            restHr = existing.restHr,
+            note = existing.note,
+            sex = sex,
+            weight = weight,
+            age = age
+        )
     }
 
     fun deleteAthleteProfile(id: String) {
@@ -1536,6 +2019,9 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                 sensorMapping = p.sensorMapping.mapValues { (_, v) -> if (v == id) "" else v }
             )
         }
+        refreshActiveAthleteDisplayNames()
+        scheduleAutoSaveProfilesToDrive()
+        showToast("Profil gelöscht – Änderung wird in Drive gespeichert.")
     }
 
     fun exportJsonBackup() {

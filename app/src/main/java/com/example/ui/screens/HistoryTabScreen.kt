@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -89,13 +91,62 @@ fun HistoryTabScreen(
         // Box 1: Google Sheets Reference Sync
         item(key = "sheets_ref_card") {
             val refCount = state.persisted.sheetsRefs[state.sheetsSyncSelectedSensor]?.size ?: 0
+            val incCount = state.persisted.sheetsIncompleteRefs[state.sheetsSyncSelectedSensor]?.size ?: 0
+            val lastSyncAt = state.persisted.lastHistorySyncAt
             TpCard {
-                Text("Google Sheets Abgleich (TrackPulseCoach)", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Google Sheets Abgleich (TrackPulseCoach)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = c.text,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatusTag(
+                        text = when {
+                            state.isSheetsSyncing -> "⏳ Lädt…"
+                            lastSyncAt.isNotBlank() -> "✅ Start-Sync $lastSyncAt"
+                            else -> "☁️ Auto-Start aktiv"
+                        },
+                        tone = when {
+                            state.isSheetsSyncing -> TagTone.NEW
+                            lastSyncAt.isNotBlank() -> TagTone.SHEETS
+                            else -> TagTone.NEUTRAL
+                        }
+                    )
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Füge vorhandene Zeilen aus Google Sheets (Datum & Uhrzeit) ein oder rufe sie live ab. Bestehende Einträge werden als „Bereits in Sheets“ markiert.",
+                    text = "Beim App-Start werden die Einheiten automatisch zuerst aus Google Sheets geladen (lokale neue Einheiten bleiben erhalten). Du kannst jederzeit manuell nachladen.",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textMuted
+                )
+                AnimatedVisibility(visible = state.isSheetsSyncing) {
+                    Column {
+                        Spacer(Modifier.height(8.dp))
+                        LinearProgressIndicator(
+                            color = c.accent,
+                            trackColor = c.bgElevated,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+
+                Text(
+                    text = "Google Apps Script Web-App-URL:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textMuted,
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
+                TpTextField(
+                    value = state.persisted.sheetsWebAppUrl,
+                    onValueChange = { viewModel.saveSheetsWebAppUrl(it) },
+                    placeholder = "https://script.google.com/macros/s/.../exec?token=...",
+                    modifier = Modifier.testTag("sheets_sync_webapp_url_input")
                 )
                 Spacer(Modifier.height(10.dp))
 
@@ -106,10 +157,18 @@ fun HistoryTabScreen(
                     onSelect = { viewModel.setSheetsSyncSensor(it) }
                 )
                 Spacer(Modifier.height(8.dp))
+                val incSuffix = if (incCount > 0) " (+ $incCount leer/Update)" else ""
                 StatusTag(
-                    text = if (refCount > 0) "✅ $refCount Referenz-Zeitstempel für ${state.sheetsSyncSelectedSensor} aktiv"
-                    else "Noch keine Referenz-Zeitstempel für ${state.sheetsSyncSelectedSensor}",
-                    tone = if (refCount > 0) TagTone.SHEETS else TagTone.NEUTRAL
+                    text = when {
+                        refCount > 0 -> "✅ $refCount Referenz-Zeitstempel$incSuffix für ${state.sheetsSyncSelectedSensor} aktiv"
+                        incCount > 0 -> "🔄 $incCount leere 0x21-Zeilen für ${state.sheetsSyncSelectedSensor} in Sheets"
+                        else -> "Noch keine Referenz-Zeitstempel für ${state.sheetsSyncSelectedSensor}"
+                    },
+                    tone = when {
+                        refCount > 0 -> TagTone.SHEETS
+                        incCount > 0 -> TagTone.WARN
+                        else -> TagTone.NEUTRAL
+                    }
                 )
                 Spacer(Modifier.height(8.dp))
                 TpTextField(
@@ -123,10 +182,11 @@ fun HistoryTabScreen(
                 Spacer(Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TpButton(
-                        text = "Live aus Sheets abrufen",
+                        text = if (state.isSheetsSyncing) "Lade aus Sheets…" else "Live aus Sheets abrufen",
                         onClick = { viewModel.syncFromGoogleSheets(isAuto = false) },
                         style = TpButtonStyle.ACCENT,
                         icon = Icons.Default.CloudDownload,
+                        enabled = !state.isSheetsSyncing,
                         compact = true,
                         tag = "btn_history_sync_sheets"
                     )
@@ -144,6 +204,26 @@ fun HistoryTabScreen(
                         icon = Icons.Default.Delete,
                         compact = true
                     )
+                }
+
+                state.sheetsSyncFeedback?.let { fb ->
+                    Spacer(Modifier.height(10.dp))
+                    val borderCol = when {
+                        fb.isError -> c.danger
+                        fb.isWarning -> c.warning
+                        else -> c.success
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = c.bgInput,
+                        border = BorderStroke(1.dp, borderCol),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(text = fb.title, style = MaterialTheme.typography.labelLarge, color = borderCol)
+                            Text(text = fb.detail, style = MaterialTheme.typography.bodySmall, color = c.textMuted)
+                        }
+                    }
                 }
             }
         }

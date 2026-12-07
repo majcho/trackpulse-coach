@@ -14,17 +14,25 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Timer
@@ -34,6 +42,8 @@ import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -44,6 +54,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -154,11 +165,12 @@ fun TrackPulseRootApp(viewModel: TrackPulseViewModel) {
         }
     }
 
-    // Handle one-shot toast messages
-    LaunchedEffect(state.toastMessage) {
-        val msg = state.toastMessage ?: return@LaunchedEffect
-        viewModel.consumeToast()
-        snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+    // Handle one-shot toast messages via SharedFlow (never self-cancels)
+    LaunchedEffect(Unit) {
+        viewModel.toastEvents.collect { msg ->
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Long)
+        }
     }
 
     // Handle one-shot clipboard writes
@@ -291,36 +303,85 @@ fun TrackPulseRootApp(viewModel: TrackPulseViewModel) {
                         }
                     }
 
-                    Box(
+                    Column(
                         modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.TopCenter
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        val contentMod = Modifier.widthIn(max = 880.dp)
-                        when (state.activeTab) {
-                            AppTab.LIVE -> LiveTabScreen(
-                                state = state,
-                                viewModel = viewModel,
-                                onRequestConnectBle = {
-                                    runWithBlePermissions { viewModel.openBleScanner(BleScanPurpose.LIVE_CONNECT) }
-                                },
-                                onRequestReconnectBle = {
-                                    runWithBlePermissions { viewModel.reconnectKnownSensors() }
-                                },
-                                modifier = contentMod
-                            )
-                            AppTab.HISTORY -> HistoryTabScreen(
-                                state = state,
-                                viewModel = viewModel,
-                                modifier = contentMod
-                            )
-                            AppTab.PROFILES -> ProfilesTabScreen(
-                                state = state,
-                                viewModel = viewModel,
-                                onRequestImportJsonBackup = {
-                                    openBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                                },
-                                modifier = contentMod
-                            )
+                        AnimatedVisibility(visible = state.startupSyncRunning) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = c.bgCard,
+                                border = BorderStroke(1.dp, c.accent),
+                                modifier = Modifier
+                                    .widthIn(max = 880.dp)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .testTag("startup_cloud_sync_banner")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CloudSync,
+                                            contentDescription = "Cloud-Synchronisation aktiv",
+                                            tint = c.accent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = state.startupSyncBannerText.ifBlank {
+                                                "Cloud-Startabgleich läuft…"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = c.text
+                                        )
+                                    }
+                                    LinearProgressIndicator(
+                                        color = c.accent,
+                                        trackColor = c.bgElevated,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            val contentMod = Modifier.widthIn(max = 880.dp)
+                            when (state.activeTab) {
+                                AppTab.LIVE -> LiveTabScreen(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    onRequestConnectBle = {
+                                        runWithBlePermissions { viewModel.openBleScanner(BleScanPurpose.LIVE_CONNECT) }
+                                    },
+                                    onRequestReconnectBle = {
+                                        runWithBlePermissions { viewModel.reconnectKnownSensors() }
+                                    },
+                                    modifier = contentMod
+                                )
+                                AppTab.HISTORY -> HistoryTabScreen(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    modifier = contentMod
+                                )
+                                AppTab.PROFILES -> ProfilesTabScreen(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    onRequestImportJsonBackup = {
+                                        openBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                    },
+                                    modifier = contentMod
+                                )
+                            }
                         }
                     }
                 }

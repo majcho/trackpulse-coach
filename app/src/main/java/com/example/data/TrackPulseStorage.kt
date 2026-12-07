@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import com.example.model.AthleteProfile
 import com.example.model.DeviceInfoRecord
+import com.example.model.DriveProfilesPayload
 import com.example.model.HistorySession
 import com.example.model.HrvSummary
 import com.example.model.KnownBleDevice
@@ -18,7 +19,6 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
@@ -58,6 +58,30 @@ class TrackPulseStorage(private val context: Context) {
         return json.encodeToString(toSave)
     }
 
+    fun parseProfilesJson(rawJson: String): DriveProfilesPayload {
+        val root = json.parseToJsonElement(rawJson).jsonObject
+        val profiles = parseProfilesArray(root["profiles"]?.asJsonArrayOrNull()) ?: emptyList()
+
+        val sensorMapping = mutableMapOf<String, String>()
+        root["sensorMapping"]?.asJsonObjectOrNull()?.forEach { (k, v) ->
+            sensorMapping[k] = v.asStringOrEmpty()
+        }
+
+        val athletesBySensor = mutableMapOf<String, String>()
+        root["athletesBySensor"]?.asJsonObjectOrNull()?.forEach { (k, v) ->
+            athletesBySensor[k] = v.asStringOrEmpty()
+        }
+
+        return DriveProfilesPayload(
+            schemaVersion = root.intVal("schemaVersion") ?: 1,
+            updatedAt = root.str("updatedAt").orEmpty(),
+            folderId = extractDriveFolderId(root.str("folderId").orEmpty()),
+            profiles = profiles,
+            sensorMapping = sensorMapping,
+            athletesBySensor = athletesBySensor
+        )
+    }
+
     /**
      * Tolerant parser that handles both native Android JSON backups and original
      * TrackPulse Coach Web PWA JSON backups (where numeric fields like avgHr or
@@ -74,21 +98,21 @@ class TrackPulseStorage(private val context: Context) {
         val url = root["sheetsWebAppUrl"]?.jsonPrimitive?.contentOrNull?.trim()
             ?.takeIf { it.isNotEmpty() } ?: base.sheetsWebAppUrl
 
-        val profiles = root["profiles"]?.asJsonArrayOrNull()?.mapNotNull { el ->
-            val obj = el.asJsonObjectOrNull() ?: return@mapNotNull null
-            val id = obj.str("id") ?: return@mapNotNull null
-            val name = obj.str("name") ?: return@mapNotNull null
-            AthleteProfile(
-                id = id,
-                name = name,
-                maxHr = obj.intVal("maxHr") ?: 195,
-                restHr = obj.intVal("restHr") ?: 55,
-                note = obj.str("note").orEmpty(),
-                sex = if (obj.str("sex") == "w") "w" else "m",
-                weight = obj.doubleVal("weight") ?: 70.0,
-                age = obj.intVal("age") ?: 25
-            )
-        } ?: base.profiles
+        val driveFolderId = root["driveFolderId"]?.jsonPrimitive?.contentOrNull?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { extractDriveFolderId(it) }
+            ?: base.driveFolderId.ifBlank { TrackPulseConstants.DEFAULT_DRIVE_FOLDER_ID }
+
+        val pendingProfileSync = root["pendingProfileSync"]?.jsonPrimitive?.booleanOrNull
+            ?: base.pendingProfileSync
+
+        val lastProfilesSyncAt = root["lastProfilesSyncAt"]?.jsonPrimitive?.contentOrNull
+            ?: base.lastProfilesSyncAt
+
+        val lastHistorySyncAt = root["lastHistorySyncAt"]?.jsonPrimitive?.contentOrNull
+            ?: base.lastHistorySyncAt
+
+        val profiles = parseProfilesArray(root["profiles"]?.asJsonArrayOrNull()) ?: base.profiles
 
         val sensorMapping = base.sensorMapping.toMutableMap()
         root["sensorMapping"]?.asJsonObjectOrNull()?.forEach { (k, v) ->
@@ -173,9 +197,31 @@ class TrackPulseStorage(private val context: Context) {
             sheetsRefs = sheetsRefs,
             sheetsIncompleteRefs = sheetsIncompleteRefs,
             sheetsWebAppUrl = url,
+            driveFolderId = driveFolderId,
+            pendingProfileSync = pendingProfileSync,
+            lastProfilesSyncAt = lastProfilesSyncAt,
+            lastHistorySyncAt = lastHistorySyncAt,
             deviceInfo = deviceInfo,
             knownBleDevices = knownBleDevices
         )
+    }
+
+    private fun parseProfilesArray(arr: JsonArray?): List<AthleteProfile>? {
+        return arr?.mapNotNull { el ->
+            val obj = el.asJsonObjectOrNull() ?: return@mapNotNull null
+            val id = obj.str("id") ?: return@mapNotNull null
+            val name = obj.str("name") ?: return@mapNotNull null
+            AthleteProfile(
+                id = id,
+                name = name,
+                maxHr = obj.intVal("maxHr") ?: 195,
+                restHr = obj.intVal("restHr") ?: 55,
+                note = obj.str("note").orEmpty(),
+                sex = if (obj.str("sex") == "w") "w" else "m",
+                weight = obj.doubleVal("weight") ?: 70.0,
+                age = obj.intVal("age") ?: 25
+            )
+        }
     }
 
     private fun JsonElement.asJsonObjectOrNull(): JsonObject? = this as? JsonObject
@@ -190,6 +236,17 @@ class TrackPulseStorage(private val context: Context) {
     private fun JsonObject.intVal(key: String): Int? = this[key]?.asIntOrNull()
     private fun JsonObject.doubleVal(key: String): Double? {
         val p = this[key] as? JsonPrimitive ?: return null
-        return p.doubleOrNull ?: p.contentOrNull?.toDoubleOrNull()
+        return p.doubleOrNull ?: p.contentOrNull?.replace(',', '.')?.toDoubleOrNull()
+    }
+
+    companion object {
+        private val DRIVE_FOLDER_URL_REGEX = Regex("""/folders/([a-zA-Z0-9_-]+)""")
+
+        fun extractDriveFolderId(raw: String): String {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return TrackPulseConstants.DEFAULT_DRIVE_FOLDER_ID
+            val match = DRIVE_FOLDER_URL_REGEX.find(trimmed)
+            return if (match != null) match.groupValues[1] else trimmed.substringBefore("?").substringBefore("/")
+        }
     }
 }
