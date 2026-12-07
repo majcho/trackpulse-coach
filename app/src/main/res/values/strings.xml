@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">TrackPulse Coach</string>
+    <string name="tab_live">Live &amp; Stoppuhr</string>
+    <string name="tab_history">Historie</string>
+    <string name="tab_profiles">Profile &amp; Backup</string>
+    <string name="theme_dark">Dark Mode</string>
+    <string name="theme_sunlight">Sonnenlicht</string>
+    <string name="btn_connect_ble">+ BLE-Sensor verbinden</string>
+    <string name="btn_reconnect_ble">Letzte Sensoren wiederverbinden</string>
+    <string name="btn_demo_start">Demo-Modus (3 Läufer)</string>
+    <string name="btn_demo_stop">Demo-Modus stoppen</string>
+    <string name="btn_gatt_diag">GATT-Diagnose</string>
+    <string name="btn_sheets_load">Sheets laden</string>
+    <string name="stopwatch_title">400M-BAHN STOPPUHR</string>
+    <string name="hrv_title">Ruhe-HRV (2 Min.)</string>
+    <string name="empty_athletes_title">Noch keine Athleten aktiv</string>
+    <string name="empty_athletes_desc">Verbinde deine Sportstech sPulse (Chileaf CL831) Armbänder per Bluetooth oder starte den Demo-Modus.</string>
+</resources>

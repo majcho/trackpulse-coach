@@ -1,0 +1,568 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.example.domain.TrackPulseMath
+import com.example.model.HistorySession
+import com.example.ui.components.HrSparkline
+import com.example.ui.components.StatusTag
+import com.example.ui.components.TagTone
+import com.example.ui.components.TpButton
+import com.example.ui.components.TpButtonStyle
+import com.example.ui.components.TpCard
+import com.example.ui.components.TpCheckboxRow
+import com.example.ui.components.TpDropdownSelector
+import com.example.ui.components.TpTextField
+import com.example.ui.theme.LocalTrackPulseColors
+import com.example.viewmodel.TrackPulseUiState
+import com.example.viewmodel.TrackPulseViewModel
+import java.util.Locale
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun HistoryTabScreen(
+    state: TrackPulseUiState,
+    viewModel: TrackPulseViewModel,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalTrackPulseColors.current
+    var showClearConfirm by remember { mutableStateOf(false) }
+    var showTsvPreview by remember { mutableStateOf(false) }
+
+    val sensorOptions = state.allKnownSensors.map { s ->
+        val prof = TrackPulseMath.getAthleteForSensor(state.persisted, s)
+        s to if (prof != null) "$s (${prof.name})" else s
+    }
+    val sensorOptionsWithAll = listOf("ALL" to "Alle Sensoren kombiniert") + sensorOptions
+
+    val filteredHistory = remember(state.persisted.history, state.historyFilterSensor) {
+        state.persisted.history.filter {
+            state.historyFilterSensor == "ALL" || it.sensor == state.historyFilterSensor
+        }
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Box 1: Google Sheets Reference Sync
+        item(key = "sheets_ref_card") {
+            val refCount = state.persisted.sheetsRefs[state.sheetsSyncSelectedSensor]?.size ?: 0
+            TpCard {
+                Text("Google Sheets Abgleich (TrackPulseCoach)", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Füge vorhandene Zeilen aus Google Sheets (Datum & Uhrzeit) ein oder rufe sie live ab. Bestehende Einträge werden als „Bereits in Sheets“ markiert.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textMuted
+                )
+                Spacer(Modifier.height(10.dp))
+
+                TpDropdownSelector(
+                    label = "Sensor-Tabellenblatt:",
+                    selectedValue = state.sheetsSyncSelectedSensor,
+                    options = sensorOptions,
+                    onSelect = { viewModel.setSheetsSyncSensor(it) }
+                )
+                Spacer(Modifier.height(8.dp))
+                StatusTag(
+                    text = if (refCount > 0) "✅ $refCount Referenz-Zeitstempel für ${state.sheetsSyncSelectedSensor} aktiv"
+                    else "Noch keine Referenz-Zeitstempel für ${state.sheetsSyncSelectedSensor}",
+                    tone = if (refCount > 0) TagTone.SHEETS else TagTone.NEUTRAL
+                )
+                Spacer(Modifier.height(8.dp))
+                TpTextField(
+                    value = state.sheetsPasteInput,
+                    onValueChange = { viewModel.setSheetsPasteInput(it) },
+                    placeholder = "06.12.2026\t14:14\tCL831 Speicher (0x21)",
+                    singleLine = false,
+                    minLines = 3,
+                    mono = true
+                )
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TpButton(
+                        text = "Live aus Sheets abrufen",
+                        onClick = { viewModel.syncFromGoogleSheets(isAuto = false) },
+                        style = TpButtonStyle.ACCENT,
+                        icon = Icons.Default.CloudDownload,
+                        compact = true,
+                        tag = "btn_history_sync_sheets"
+                    )
+                    TpButton(
+                        text = "Manuell abgleichen",
+                        onClick = { viewModel.importSheetsReferenceFromTextarea() },
+                        style = TpButtonStyle.PRIMARY,
+                        icon = Icons.Default.Search,
+                        compact = true,
+                        tag = "btn_manual_sheets_ref"
+                    )
+                    TpButton(
+                        text = "Abgleich leeren",
+                        onClick = { viewModel.clearSheetsReferenceForSelected() },
+                        icon = Icons.Default.Delete,
+                        compact = true
+                    )
+                }
+            }
+        }
+
+        // Box 2: CL831 Memory Import & Log-Paste
+        item(key = "cl831_log_paste_card") {
+            TpCard {
+                Text("CL831 Speicher-Import & Log-Paste", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Kopiere ein CL831-Diagnose-Log (cmd=0x21 und/oder cmd=0x22) hinein, prüfe es gegen Google Sheets und importiere gezielt neue Einheiten.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textMuted
+                )
+                Spacer(Modifier.height(10.dp))
+
+                TpDropdownSelector(
+                    label = "Ziel-Sensor für Log-Import:",
+                    selectedValue = state.logPasteSelectedSensor,
+                    options = sensorOptions,
+                    onSelect = { viewModel.setLogPasteSensor(it) }
+                )
+                Spacer(Modifier.height(8.dp))
+                TpButton(
+                    text = "Live aus CL831 auslesen",
+                    onClick = { viewModel.openGattModal() },
+                    style = TpButtonStyle.ACCENT,
+                    icon = Icons.Default.Sensors,
+                    modifier = Modifier.fillMaxWidth(),
+                    compact = true,
+                    tag = "btn_open_cl831_from_history"
+                )
+                Spacer(Modifier.height(8.dp))
+                TpTextField(
+                    value = state.logPasteInput,
+                    onValueChange = { viewModel.setLogPasteInput(it) },
+                    placeholder = "Füge hier dein === CL831 Log === ein (mit RX ... cmd=0x21 / cmd=0x22)...",
+                    singleLine = false,
+                    minLines = 3,
+                    mono = true
+                )
+                TpCheckboxRow(
+                    checked = state.qualityFilterEnabled,
+                    onCheckedChange = { viewModel.setQualityFilterEnabled(it) },
+                    label = "Qualitätsfilter aktiv: Ignoriere Einheiten < 1 Min. (< 60 s) oder Ø Puls < 120 BPM"
+                )
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TpButton(
+                        text = "Log prüfen",
+                        onClick = { viewModel.analyzePastedCl831Log() },
+                        style = TpButtonStyle.PRIMARY,
+                        compact = true,
+                        tag = "btn_analyze_log"
+                    )
+                    TpButton(
+                        text = "Nur NEUE importieren",
+                        onClick = { viewModel.importPastedCl831Log(onlyNew = true) },
+                        style = TpButtonStyle.SUCCESS,
+                        compact = true,
+                        tag = "btn_import_new_log"
+                    )
+                    TpButton(
+                        text = "Alle importieren",
+                        onClick = { viewModel.importPastedCl831Log(onlyNew = false) },
+                        compact = true
+                    )
+                }
+
+                state.pastedLogAnalysis?.let { analysis ->
+                    Spacer(Modifier.height(10.dp))
+                    if (analysis.items.isEmpty() && analysis.days16.isEmpty()) {
+                        StatusTag("Keine gültigen 0x21/0x22 Pakete im Text erkannt.", TagTone.WARN)
+                    } else {
+                        val existCnt = analysis.items.count {
+                            TrackPulseMath.isKeyInSheets(state.persisted, analysis.sensor, it.dateStr, it.timeStr) ||
+                                TrackPulseMath.isKeyInHistory(state.persisted, analysis.sensor, it.dateStr, it.timeStr)
+                        }
+                        val newCnt = analysis.items.size - existCnt
+                        if (analysis.items.isNotEmpty()) {
+                            Text(
+                                text = "Ergebnis für ${analysis.sensor}: ${analysis.items.size} insgesamt · $existCnt vorhanden · $newCnt NEU",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = c.accent
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                analysis.items.take(30).forEach { it ->
+                                    val inSheets = TrackPulseMath.isKeyInSheets(state.persisted, analysis.sensor, it.dateStr, it.timeStr)
+                                    val inHist = TrackPulseMath.isKeyInHistory(state.persisted, analysis.sensor, it.dateStr, it.timeStr)
+                                    val bpmInfo = if (it.samples.isNotEmpty()) "${it.samples.size} Messpunkte" else "Nur Zeitstempel (0x21)"
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = c.bgInput,
+                                        border = BorderStroke(1.dp, c.border),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("${it.dateStr}, ${it.timeStr}", style = MaterialTheme.typography.labelLarge, color = c.text)
+                                                Text(bpmInfo, style = MaterialTheme.typography.bodySmall, color = c.textMuted)
+                                            }
+                                            StatusTag(
+                                                text = when {
+                                                    inSheets -> "✅ In Sheets"
+                                                    inHist -> "✅ In Historie"
+                                                    else -> "🆕 NEU"
+                                                },
+                                                tone = if (inSheets || inHist) TagTone.SHEETS else TagTone.NEW
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (analysis.days16.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text("CL831 7-Tage-Speicher (0x16)", style = MaterialTheme.typography.titleSmall, color = c.text)
+                            Spacer(Modifier.height(4.dp))
+                            analysis.days16.forEach { d ->
+                                Text(
+                                    text = "${d.dateStr}, ${d.timeStr} · ${d.steps} Schritte · ${String.format(Locale.GERMANY, "%.1f", d.kcal)} kcal",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = c.textMuted
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Box 3: Google Sheets Direct Sync & CSV / TSV Export
+        item(key = "sheets_export_card") {
+            TpCard {
+                Text("Google Sheets Export (12 Spalten – TrackPulseCoach)", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Datum | Uhrzeit | Quelle | Einheit / Titel | Dauer | Distanz (m) | Ø Puls | Max Puls | Min Puls | Messpunkte | Notizen | Kalorien (kcal)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textMuted
+                )
+                Spacer(Modifier.height(10.dp))
+
+                TpDropdownSelector(
+                    label = "Sensor für Export auswählen:",
+                    selectedValue = state.exportSelectedSensor,
+                    options = sensorOptionsWithAll,
+                    onSelect = { viewModel.setExportSensor(it) }
+                )
+                Spacer(Modifier.height(6.dp))
+                TpCheckboxRow(
+                    checked = state.exportNoHeader,
+                    onCheckedChange = { viewModel.setExportNoHeader(it) },
+                    label = "Ohne Kopfzeile (direkt ab Zelle A12 einfügen)"
+                )
+                TpCheckboxRow(
+                    checked = state.exportOnlyNew,
+                    onCheckedChange = { viewModel.setExportOnlyNew(it) },
+                    label = "Nur neue Einheiten exportieren (nicht in Sheets)"
+                )
+                TpCheckboxRow(
+                    checked = state.qualityFilterEnabled,
+                    onCheckedChange = { viewModel.setQualityFilterEnabled(it) },
+                    label = "Filter: Ignoriere Dauer < 1 Min. & Ø Puls < 120 BPM"
+                )
+
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = c.bgInput,
+                    border = BorderStroke(1.dp, c.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Direkt-Übertragung (Google Apps Script Web-App-URL):",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = c.textMuted
+                        )
+                        TpTextField(
+                            value = state.persisted.sheetsWebAppUrl,
+                            onValueChange = { viewModel.saveSheetsWebAppUrl(it) },
+                            placeholder = "https://script.google.com/macros/s/.../exec?token=...",
+                            modifier = Modifier.testTag("sheets_webapp_url_input")
+                        )
+                        TpButton(
+                            text = if (state.isDirectSending) "Sende an Google Sheets…" else "Direkt an Google Sheets senden",
+                            onClick = { viewModel.sendDirectToGoogleSheets() },
+                            style = TpButtonStyle.ACCENT,
+                            icon = Icons.Default.Send,
+                            enabled = !state.isDirectSending,
+                            modifier = Modifier.fillMaxWidth(),
+                            tag = "btn_send_direct_sheets"
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TpButton(
+                        text = "Für Google Sheets kopieren (TSV)",
+                        onClick = { viewModel.copyGoogleSheetsTsv() },
+                        style = TpButtonStyle.SUCCESS,
+                        icon = Icons.Default.ContentCopy,
+                        modifier = Modifier.fillMaxWidth(),
+                        tag = "btn_copy_tsv"
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        TpButton(
+                            text = "Sensor-CSV",
+                            onClick = { viewModel.exportSensorCsv(allSensors = false) },
+                            style = TpButtonStyle.PRIMARY,
+                            icon = Icons.Default.Download,
+                            modifier = Modifier.weight(1f),
+                            tag = "btn_export_sensor_csv"
+                        )
+                        TpButton(
+                            text = "Alle CSV",
+                            onClick = { viewModel.exportSensorCsv(allSensors = true) },
+                            icon = Icons.Default.Download,
+                            modifier = Modifier.weight(1f),
+                            tag = "btn_export_all_csv"
+                        )
+                    }
+                }
+
+                state.exportFeedback?.let { fb ->
+                    Spacer(Modifier.height(10.dp))
+                    val borderCol = when {
+                        fb.isError -> c.danger
+                        fb.isWarning -> c.warning
+                        else -> c.success
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = c.bgInput,
+                        border = BorderStroke(1.dp, borderCol),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(text = fb.title, style = MaterialTheme.typography.labelLarge, color = borderCol)
+                            Text(text = fb.detail, style = MaterialTheme.typography.bodySmall, color = c.textMuted)
+                            if (!fb.previewTsv.isNullOrBlank()) {
+                                TextButton(onClick = { showTsvPreview = !showTsvPreview }) {
+                                    Text(if (showTsvPreview) "TSV ausblenden" else "Kopierten TSV-Text anzeigen")
+                                }
+                                if (showTsvPreview) {
+                                    TpTextField(
+                                        value = fb.previewTsv,
+                                        onValueChange = {},
+                                        placeholder = "",
+                                        singleLine = false,
+                                        minLines = 3,
+                                        mono = true
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Box 4: Saved History Header
+        item(key = "history_list_header") {
+            TpCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Gespeicherte Einheiten (${filteredHistory.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = c.text
+                    )
+                    TpButton(
+                        text = "Alle löschen",
+                        onClick = { showClearConfirm = true },
+                        style = TpButtonStyle.DANGER,
+                        icon = Icons.Default.DeleteSweep,
+                        compact = true,
+                        enabled = state.persisted.history.isNotEmpty(),
+                        tag = "btn_clear_all_history"
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                TpDropdownSelector(
+                    label = "",
+                    selectedValue = state.historyFilterSensor,
+                    options = sensorOptionsWithAll,
+                    onSelect = { viewModel.setHistoryFilterSensor(it) }
+                )
+            }
+        }
+
+        if (filteredHistory.isEmpty()) {
+            item(key = "history_empty") {
+                TpCard {
+                    Text(
+                        text = "Keine Einheiten für diese Auswahl vorhanden.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.textMuted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 18.dp)
+                    )
+                }
+            }
+        } else {
+            items(filteredHistory, key = { it.id }) { session ->
+                HistorySessionCard(
+                    session = session,
+                    state = state,
+                    onNoteChange = { viewModel.updateHistoryNote(session.id, it) },
+                    onDelete = { viewModel.deleteHistoryItem(session.id) }
+                )
+            }
+        }
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text("Alle Einheiten löschen?") },
+            text = { Text("Wirklich alle gespeicherten Einheiten in der lokalen Historie löschen?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showClearConfirm = false
+                    viewModel.clearAllHistory()
+                }) { Text("Löschen", color = c.danger, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) { Text("Abbrechen") }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HistorySessionCard(
+    session: HistorySession,
+    state: TrackPulseUiState,
+    onNoteChange: (String) -> Unit,
+    onDelete: () -> Unit
+) {
+    val c = LocalTrackPulseColors.current
+    val inSheets = TrackPulseMath.isKeyInSheets(state.persisted, session.sensor, session.date, session.time)
+    val incompInSheets = TrackPulseMath.isKeyIncompleteInSheets(state.persisted, session.sensor, session.date, session.time)
+    val prof = TrackPulseMath.getProfileForEntry(state.persisted, session)
+    val athTxt = TrackPulseMath.getEntryAthleteName(state.persisted, session)
+    val kcal = TrackPulseMath.calculateCaloriesKeytel(session, prof)
+
+    TpCard(containerColor = c.bgElevated) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${session.date} · ${session.time} – ${session.title.ifBlank { "Einheit" }}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = c.text
+                )
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatusTag(
+                        text = session.sensor + if (athTxt.isNotBlank()) " ($athTxt)" else "",
+                        tone = TagTone.NEUTRAL
+                    )
+                    StatusTag(
+                        text = session.source.ifBlank { "Stoppuhr" },
+                        tone = if (session.source.contains("CL831")) TagTone.WARN else TagTone.NEUTRAL
+                    )
+                    StatusTag(
+                        text = when {
+                            inSheets -> "✅ In Sheets"
+                            incompInSheets -> "🔄 In Sheets (leer – Update)"
+                            else -> "🆕 NEU"
+                        },
+                        tone = when {
+                            inSheets -> TagTone.SHEETS
+                            incompInSheets -> TagTone.WARN
+                            else -> TagTone.NEW
+                        }
+                    )
+                }
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Default.Delete, contentDescription = "Einheit löschen", tint = c.textMuted)
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        val kcalPart = kcal?.let { " · $it kcal" }.orEmpty()
+        Text(
+            text = "Dauer: ${session.duration.ifBlank { "–" }} · Distanz: ${session.distance?.let { "$it m" } ?: "–"} · Ø: ${session.avgHr ?: "–"} · Max: ${session.maxHr ?: "–"} · Min: ${session.minHr ?: "–"} BPM · Messpunkte: ${session.samplesCount}$kcalPart",
+            style = MaterialTheme.typography.bodySmall,
+            color = c.textMuted
+        )
+
+        if (session.samples.size >= 2) {
+            Spacer(Modifier.height(8.dp))
+            HrSparkline(samples = session.samples)
+        }
+
+        Spacer(Modifier.height(8.dp))
+        TpTextField(
+            value = session.notes,
+            onValueChange = onNoteChange,
+            placeholder = "Notiz für Spalte K (Google Sheets)..."
+        )
+    }
+}

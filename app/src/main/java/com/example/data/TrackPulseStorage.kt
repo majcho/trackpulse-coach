@@ -1,0 +1,195 @@
+package com.example.data
+
+import android.content.Context
+import com.example.model.AthleteProfile
+import com.example.model.DeviceInfoRecord
+import com.example.model.HistorySession
+import com.example.model.HrvSummary
+import com.example.model.KnownBleDevice
+import com.example.model.PersistedAppState
+import com.example.model.TrackPulseConstants
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.io.File
+
+class TrackPulseStorage(private val context: Context) {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        prettyPrint = true
+        encodeDefaults = true
+    }
+
+    private val stateFile: File
+        get() = File(context.filesDir, "trackpulse_coach_v10_state.json")
+
+    fun loadState(): PersistedAppState {
+        return try {
+            if (!stateFile.exists()) return PersistedAppState()
+            val text = stateFile.readText(Charsets.UTF_8)
+            parseBackupJson(text, PersistedAppState())
+        } catch (_: Exception) {
+            PersistedAppState()
+        }
+    }
+
+    fun saveState(state: PersistedAppState) {
+        try {
+            val tmp = File(context.filesDir, "trackpulse_coach_v10_state.tmp")
+            tmp.writeText(json.encodeToString(state), Charsets.UTF_8)
+            tmp.renameTo(stateFile)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun exportBackupJson(state: PersistedAppState, stripWebAppUrl: Boolean = false): String {
+        val toSave = if (stripWebAppUrl) state.copy(sheetsWebAppUrl = "") else state
+        return json.encodeToString(toSave)
+    }
+
+    /**
+     * Tolerant parser that handles both native Android JSON backups and original
+     * TrackPulse Coach Web PWA JSON backups (where numeric fields like avgHr or
+     * distance can be empty strings "").
+     */
+    fun parseBackupJson(rawJson: String, base: PersistedAppState): PersistedAppState {
+        val root = json.parseToJsonElement(rawJson).jsonObject
+        val theme = root["theme"]?.jsonPrimitive?.contentOrNull?.let {
+            if (it == "sunlight") "sunlight" else "dark"
+        } ?: base.theme
+
+        val autoAssign = root["autoAssignLast3"]?.jsonPrimitive?.booleanOrNull ?: base.autoAssignLast3
+
+        val url = root["sheetsWebAppUrl"]?.jsonPrimitive?.contentOrNull?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: base.sheetsWebAppUrl
+
+        val profiles = root["profiles"]?.asJsonArrayOrNull()?.mapNotNull { el ->
+            val obj = el.asJsonObjectOrNull() ?: return@mapNotNull null
+            val id = obj.str("id") ?: return@mapNotNull null
+            val name = obj.str("name") ?: return@mapNotNull null
+            AthleteProfile(
+                id = id,
+                name = name,
+                maxHr = obj.intVal("maxHr") ?: 195,
+                restHr = obj.intVal("restHr") ?: 55,
+                note = obj.str("note").orEmpty(),
+                sex = if (obj.str("sex") == "w") "w" else "m",
+                weight = obj.doubleVal("weight") ?: 70.0,
+                age = obj.intVal("age") ?: 25
+            )
+        } ?: base.profiles
+
+        val sensorMapping = base.sensorMapping.toMutableMap()
+        root["sensorMapping"]?.asJsonObjectOrNull()?.forEach { (k, v) ->
+            sensorMapping[k] = v.asStringOrEmpty()
+        }
+        TrackPulseConstants.KNOWN_SENSORS.forEach { s ->
+            sensorMapping.putIfAbsent(s, "")
+        }
+
+        val history = root["history"]?.asJsonArrayOrNull()?.mapNotNull { el ->
+            val obj = el.asJsonObjectOrNull() ?: return@mapNotNull null
+            val id = obj.str("id") ?: return@mapNotNull null
+            val samples = obj["samples"]?.asJsonArrayOrNull()?.mapNotNull { it.asIntOrNull() }.orEmpty()
+            val hrvObj = obj["hrv"]?.asJsonObjectOrNull()
+            val hrv = hrvObj?.let {
+                HrvSummary(
+                    rmssd = it.doubleVal("rmssd") ?: 0.0,
+                    sdnn = it.doubleVal("sdnn") ?: 0.0,
+                    pnn50 = it.doubleVal("pnn50") ?: 0.0,
+                    count = it.intVal("count") ?: 0,
+                    rejected = it.intVal("rejected") ?: 0
+                )
+            }
+            HistorySession(
+                id = id,
+                sensor = obj.str("sensor").orEmpty(),
+                athleteName = obj.str("athleteName").orEmpty(),
+                date = obj.str("date").orEmpty(),
+                time = obj.str("time").orEmpty(),
+                source = obj.str("source").orEmpty(),
+                title = obj.str("title").orEmpty(),
+                duration = obj.str("duration").orEmpty(),
+                distance = obj.intVal("distance"),
+                avgHr = obj.intVal("avgHr"),
+                maxHr = obj.intVal("maxHr"),
+                minHr = obj.intVal("minHr"),
+                samplesCount = obj.intVal("samplesCount") ?: samples.size,
+                samples = samples,
+                avgCadence = obj.intVal("avgCadence"),
+                maxCadence = obj.intVal("maxCadence"),
+                hrv = hrv,
+                notes = obj.str("notes").orEmpty()
+            )
+        } ?: base.history
+
+        val sheetsRefs = base.sheetsRefs.toMutableMap()
+        root["sheetsRefs"]?.asJsonObjectOrNull()?.forEach { (k, v) ->
+            sheetsRefs[k] = v.asJsonArrayOrNull()?.mapNotNull { it.asStringOrNull() }.orEmpty()
+        }
+
+        val sheetsIncompleteRefs = base.sheetsIncompleteRefs.toMutableMap()
+        root["sheetsIncompleteRefs"]?.asJsonObjectOrNull()?.forEach { (k, v) ->
+            sheetsIncompleteRefs[k] = v.asJsonArrayOrNull()?.mapNotNull { it.asStringOrNull() }.orEmpty()
+        }
+
+        val deviceInfo = base.deviceInfo.toMutableMap()
+        root["deviceInfo"]?.asJsonObjectOrNull()?.forEach { (k, v) ->
+            val obj = v.asJsonObjectOrNull() ?: return@forEach
+            deviceInfo[k] = DeviceInfoRecord(
+                model = obj.str("model"),
+                hw = obj.str("hw"),
+                fw = obj.str("fw"),
+                sw = obj.str("sw"),
+                battery = obj.intVal("battery"),
+                batteryAt = obj.str("batteryAt")
+            )
+        }
+
+        val knownBleDevices = root["knownBleDevices"]?.asJsonArrayOrNull()?.mapNotNull { el ->
+            val obj = el.asJsonObjectOrNull() ?: return@mapNotNull null
+            val addr = obj.str("address") ?: return@mapNotNull null
+            val name = obj.str("name").orEmpty()
+            KnownBleDevice(addr, name)
+        } ?: base.knownBleDevices
+
+        return PersistedAppState(
+            theme = theme,
+            profiles = profiles,
+            sensorMapping = sensorMapping,
+            autoAssignLast3 = autoAssign,
+            history = history,
+            sheetsRefs = sheetsRefs,
+            sheetsIncompleteRefs = sheetsIncompleteRefs,
+            sheetsWebAppUrl = url,
+            deviceInfo = deviceInfo,
+            knownBleDevices = knownBleDevices
+        )
+    }
+
+    private fun JsonElement.asJsonObjectOrNull(): JsonObject? = this as? JsonObject
+    private fun JsonElement.asJsonArrayOrNull(): JsonArray? = this as? JsonArray
+    private fun JsonElement.asStringOrNull(): String? = (this as? JsonPrimitive)?.contentOrNull
+    private fun JsonElement.asStringOrEmpty(): String = asStringOrNull().orEmpty()
+    private fun JsonElement.asIntOrNull(): Int? {
+        val p = this as? JsonPrimitive ?: return null
+        return p.intOrNull ?: p.doubleOrNull?.toInt() ?: p.contentOrNull?.toIntOrNull()
+    }
+    private fun JsonObject.str(key: String): String? = this[key]?.asStringOrNull()
+    private fun JsonObject.intVal(key: String): Int? = this[key]?.asIntOrNull()
+    private fun JsonObject.doubleVal(key: String): Double? {
+        val p = this[key] as? JsonPrimitive ?: return null
+        return p.doubleOrNull ?: p.contentOrNull?.toDoubleOrNull()
+    }
+}

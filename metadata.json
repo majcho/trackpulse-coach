@@ -1,0 +1,6 @@
+{
+  "name": "TrackPulse Coach",
+  "description": "BLE Pulsmesser-Tracking (Sportstech sPulse / Chileaf CL831), 400m-Bahn-Stoppuhr, Ruhe-HRV, CL831 Speicher-Import und Google Sheets/Drive Synchronisation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
