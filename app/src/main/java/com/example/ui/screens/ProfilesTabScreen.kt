@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.domain.TrackPulseMath
 import com.example.model.AthleteProfile
 import com.example.model.TrackPulseConstants
 import com.example.network.GoogleSheetsClient
@@ -86,6 +87,14 @@ fun ProfilesTabScreen(
 
     val profileOptions = listOf("" to "– Nicht zugeordnet –") +
         state.persisted.profiles.map { it.id to "${it.name} (Max ${it.maxHr})" }
+
+    val historicalStatsByProfile = remember(
+        state.persisted.profiles,
+        state.persisted.history,
+        state.persisted.sensorMapping
+    ) {
+        TrackPulseMath.computeHistoricalHrStatsByProfile(state.persisted)
+    }
 
     val isDriveBusy = state.profileSyncStatus == ProfileSyncStatus.LOADING ||
         state.profileSyncStatus == ProfileSyncStatus.SAVING
@@ -344,7 +353,7 @@ fun ProfilesTabScreen(
                 Text("Athleten-Profile verwalten", style = MaterialTheme.typography.titleMedium, color = c.text)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Neue Profile oder Bearbeitungen an bestehenden Athleten werden sofort lokal gespeichert und automatisch in Google Drive & Sheets synchronisiert.",
+                    text = "Max-HF und Ruhe-HF werden automatisch historisch aus den Trainingslogs jedes Athleten ermittelt, bei jeder neuen Einheit aktualisiert sowie lokal und in Google Drive & Sheets gespeichert.",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textMuted
                 )
@@ -439,6 +448,7 @@ fun ProfilesTabScreen(
                                 index = idx + 1,
                                 profile = prof,
                                 assignedSensors = assignedSensors,
+                                historicalStats = historicalStatsByProfile[prof.id],
                                 isEditing = state.editingProfileId == prof.id,
                                 onEditClick = { viewModel.startEditProfile(prof.id) },
                                 onCancelEdit = { viewModel.startEditProfile(null) },
@@ -545,6 +555,7 @@ private fun ProfileRowItem(
     index: Int,
     profile: AthleteProfile,
     assignedSensors: List<String>,
+    historicalStats: TrackPulseMath.HistoricalAthleteHrStats?,
     isEditing: Boolean,
     onEditClick: () -> Unit,
     onCancelEdit: () -> Unit,
@@ -594,6 +605,39 @@ private fun ProfileRowItem(
                                 StatusTag(text = sensor, tone = TagTone.NEW)
                             }
                         }
+                    }
+                    if (historicalStats != null && historicalStats.sessionCount > 0) {
+                        val logLabel = if (historicalStats.sessionCount == 1) "1 Log" else "${historicalStats.sessionCount} Logs"
+                        val minPart = historicalStats.minHr?.let { hr ->
+                            val dt = historicalStats.minHrDate?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+                            "Min $hr$dt"
+                        } ?: "Min –"
+                        val maxPart = historicalStats.maxHr?.let { hr ->
+                            val dt = historicalStats.maxHrDate?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+                            "Max $hr$dt"
+                        } ?: "Max –"
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = c.tagSheetsBg,
+                            border = BorderStroke(1.dp, c.tagSheetsBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp)
+                                .testTag("profile_historical_hr_${profile.id}")
+                        ) {
+                            Text(
+                                text = "Historisch ($logLabel): $minPart · $maxPart BPM",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = c.tagSheetsText,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Noch keine Logs für automatische Min-/Max-HF",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.textMuted
+                        )
                     }
                 }
                 Row {

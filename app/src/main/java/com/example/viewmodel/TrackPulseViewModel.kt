@@ -79,7 +79,17 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
     private var pendingGattAction: (() -> Unit)? = null
 
     init {
-        val loaded = storage.loadState()
+        val rawLoaded = storage.loadState()
+        val sanitized = TrackPulseMath.sanitizePersistedState(rawLoaded)
+        val histApplied = TrackPulseMath.applyHistoricalHrToProfiles(sanitized)
+        val loaded = if (histApplied.changedSummaries.isNotEmpty()) {
+            histApplied.updatedState.copy(pendingProfileSync = true)
+        } else {
+            histApplied.updatedState
+        }
+        if (loaded != rawLoaded) {
+            storage.saveState(loaded)
+        }
         val initialStatus = when {
             loaded.pendingProfileSync -> ProfileSyncStatus.PENDING
             loaded.lastProfilesSyncAt.isNotBlank() -> ProfileSyncStatus.SYNCED
@@ -378,7 +388,9 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         }
 
         updatePersisted { p -> p.copy(history = newEntries + p.history) }
-        showToast("✅ ${newEntries.size} Einheit(en) in Historie gespeichert!")
+        val hrChanges = recalculateHistoricalProfileHr(autoSyncToDrive = true)
+        val hrHint = if (hrChanges.isNotEmpty()) " · HF aktualisiert (${hrChanges.joinToString(", ")})" else ""
+        showToast("✅ ${newEntries.size} Einheit(en) in Historie gespeichert!$hrHint")
     }
 
     /* =========================================================================
@@ -645,11 +657,13 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
             notes = TrackPulseMath.hrvNote(r)
         )
         updatePersisted { p -> p.copy(history = listOf(entry) + p.history) }
+        val hrChanges = recalculateHistoricalProfileHr(autoSyncToDrive = true)
+        val hrSuffix = if (hrChanges.isNotEmpty()) " · Profil-HF aktualisiert (${hrChanges.joinToString(", ")})" else ""
         _uiState.update {
             it.copy(
                 hrv = it.hrv.copy(
                     result = null,
-                    savedSuccessMessage = "✅ HRV in Historie gespeichert – Export überträgt die Werte in Spalte K (Notizen)."
+                    savedSuccessMessage = "✅ HRV in Historie gespeichert – Export überträgt die Werte in Spalte K (Notizen).$hrSuffix"
                 )
             )
         }
@@ -868,6 +882,7 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
             }
             p.copy(history = updated)
         }
+        recalculateHistoricalProfileHr(autoSyncToDrive = true)
     }
 
     fun fetchSingleCl831Session(tsSec: Long) {
@@ -1153,6 +1168,7 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
 
     fun deleteHistoryItem(id: String) {
         updatePersisted { p -> p.copy(history = p.history.filterNot { it.id == id }) }
+        recalculateHistoricalProfileHr(autoSyncToDrive = true)
     }
 
     fun clearAllHistory() {
@@ -1160,11 +1176,33 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         showToast("Historie geleert.")
     }
 
+    private fun recalculateHistoricalProfileHr(
+        autoSyncToDrive: Boolean,
+        notifyOnChange: Boolean = false
+    ): List<String> {
+        var changes: List<String> = emptyList()
+        updatePersisted { cur ->
+            val res = TrackPulseMath.applyHistoricalHrToProfiles(cur)
+            changes = res.changedSummaries
+            res.updatedState
+        }
+        if (changes.isNotEmpty()) {
+            if (autoSyncToDrive) {
+                scheduleAutoSaveProfilesToDrive()
+            }
+            if (notifyOnChange) {
+                showToast("❤️ Historische HF aktualisiert: ${changes.joinToString(" · ")}")
+            }
+        }
+        return changes
+    }
+
     /**
      * Cloud-First startup sequence:
      * 1) Push any pending offline profile edits first so no local changes are lost.
      * 2) Load full athlete profiles + sensor mappings from Google Drive target folder.
-     * 3) Load History + Übersicht from Google Sheets first (preserving unsynced local sessions).
+     * 3) Load History + Übersicht from Google Sheets first (preserving unsynced local sessions)
+     *    and automatically recalculate/save historical Min-HF & Max-HF per athlete.
      */
     fun syncCloudOnStartup() {
         val st = _uiState.value.persisted
@@ -1203,14 +1241,17 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
             // 2. Load full profiles & sensor mapping from Google Drive folder
             val driveOutcome = loadProfilesFromDriveSuspend(isAuto = true)
 
-            // 3. Load History & Übersicht from Google Sheets first
-            val sheetsSyncedAthletes = syncFromGoogleSheetsSuspend(
+            // 3. Load History & Übersicht from Google Sheets first (+ auto-update historical Min/Max HR)
+            val sheetsOutcome = syncFromGoogleSheetsSuspend(
                 isAuto = true,
-                preferDriveProfiles = driveOutcome.loadedProfiles
+                preferDriveProfiles = driveOutcome.loadedProfiles,
+                triggerAutoDrivePushOnHrChange = false
             )
 
-            // If Drive had no profile file yet, seed Drive automatically from imported Sheets profiles
-            if (driveOutcome.notFound && sheetsSyncedAthletes > 0 && _uiState.value.persisted.profiles.isNotEmpty()) {
+            // Push updated profiles to Drive if Drive had no profile file yet OR historical Min/Max HR changed
+            val shouldSeedOrUpdateDrive = _uiState.value.persisted.profiles.isNotEmpty() &&
+                ((driveOutcome.notFound && sheetsOutcome.athletesSynced > 0) || sheetsOutcome.hrUpdatedProfiles.isNotEmpty())
+            if (shouldSeedOrUpdateDrive) {
                 pushProfilesToCloudSuspend(silent = true)
             }
 
@@ -1461,17 +1502,27 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    private data class SheetsSyncOutcome(
+        val athletesSynced: Int = 0,
+        val hrUpdatedProfiles: List<String> = emptyList()
+    )
+
     fun syncFromGoogleSheets(isAuto: Boolean) {
         viewModelScope.launch {
-            syncFromGoogleSheetsSuspend(isAuto = isAuto, preferDriveProfiles = false)
+            syncFromGoogleSheetsSuspend(
+                isAuto = isAuto,
+                preferDriveProfiles = false,
+                triggerAutoDrivePushOnHrChange = true
+            )
             refreshActiveAthleteDisplayNames()
         }
     }
 
     private suspend fun syncFromGoogleSheetsSuspend(
         isAuto: Boolean,
-        preferDriveProfiles: Boolean
-    ): Int {
+        preferDriveProfiles: Boolean,
+        triggerAutoDrivePushOnHrChange: Boolean
+    ): SheetsSyncOutcome {
         val url = normalizeWebAppUrl(_uiState.value.persisted.sheetsWebAppUrl)
         if (!url.startsWith("https://script.google.com/")) {
             _uiState.update {
@@ -1488,7 +1539,7 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                 )
             }
             if (!isAuto) showToast("⚠️ Bitte zuerst die Google Apps Script Web-App-URL eintragen.")
-            return 0
+            return SheetsSyncOutcome()
         }
 
         _uiState.update {
@@ -1513,13 +1564,17 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
             var totalRows = 0
             var skippedOldRows = 0
             var localUnsyncedCount = 0
+            var hrChangedSummaries: List<String> = emptyList()
+            val syncedSensorNames = LinkedHashSet<String>()
             val nowStr = TrackPulseMath.formatTimeDE(Date())
 
-            updatePersisted { cur ->
+            updatePersisted { rawCur ->
+                val cur = TrackPulseMath.sanitizePersistedState(rawCur)
                 val profiles = cur.profiles.toMutableList()
                 val mapping = cur.sensorMapping.toMutableMap()
 
                 data.athletes.forEach { (sensorName, rawName) ->
+                    if (TrackPulseMath.isNonSensorInfoTab(sensorName)) return@forEach
                     val athName = rawName.trim()
                     if (athName.isEmpty() || athName == "-" || athName == "–") return@forEach
                     var prof = profiles.find { it.name.trim().equals(athName, ignoreCase = true) }
@@ -1551,7 +1606,7 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
 
                 // Cloud-First History Merge:
                 // 1) Start with existing local history indexed by (sensor + date/time key) to preserve local raw 0x22 samples
-                // 2) Replace/add all rows returned by Google Sheets first
+                // 2) Replace/add all rows returned by Google Sheets first (strictly ignoring non-sensor info tabs)
                 // 3) Keep any local sessions that are NOT in Google Sheets yet (unsynced local workouts)
                 val existingByKey = LinkedHashMap<String, HistorySession>()
                 cur.history.forEach { h ->
@@ -1565,13 +1620,28 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                 val incRefs = cur.sheetsIncompleteRefs.toMutableMap()
 
                 data.sessions.forEach { (sensorName, rows) ->
+                    if (TrackPulseMath.isNonSensorInfoTab(sensorName)) {
+                        refs.remove(sensorName)
+                        incRefs.remove(sensorName)
+                        return@forEach
+                    }
+                    val datedRows = rows.filter { TrackPulseMath.isValidGermanDate(it.date) }
+                    val isKnownOrMappedSensor = sensorName in TrackPulseConstants.KNOWN_SENSORS ||
+                        data.athletes.containsKey(sensorName)
+                    if (datedRows.isEmpty() && !isKnownOrMappedSensor) {
+                        // Ignore documentation/info tabs such as "Chileaf Synopse"
+                        refs.remove(sensorName)
+                        incRefs.remove(sensorName)
+                        return@forEach
+                    }
+
+                    syncedSensorNames.add(sensorName)
                     val completeSet = LinkedHashSet<String>()
                     val incompleteSet = LinkedHashSet<String>()
                     val mappedProf = profiles.find { it.id == mapping[sensorName] }
 
-                    rows.forEach { r ->
+                    datedRows.forEach { r ->
                         val dateStr = r.date.trim()
-                        if (dateStr.isEmpty()) return@forEach
                         if (TrackPulseMath.isBeforeSyncStart(dateStr)) {
                             skippedOldRows++
                             return@forEach
@@ -1623,7 +1693,10 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                     val composite = "${localItem.sensor}|$key"
                     if (composite !in remoteCompositeKeys) {
                         val wasPreviouslyInSheets = localItem.id.startsWith("gs_")
-                        if (!wasPreviouslyInSheets) {
+                        if (!wasPreviouslyInSheets &&
+                            TrackPulseMath.isValidGermanDate(localItem.date) &&
+                            !TrackPulseMath.isNonSensorInfoTab(localItem.sensor)
+                        ) {
                             mergedHistory.add(localItem)
                             localUnsyncedCount++
                         }
@@ -1631,19 +1704,29 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                 }
 
                 mergedHistory.sortByDescending { TrackPulseMath.parseGermanDateTimeToMs(it.date, it.time) }
-                cur.copy(
-                    profiles = profiles,
-                    sensorMapping = mapping,
-                    history = mergedHistory,
-                    sheetsRefs = refs,
-                    sheetsIncompleteRefs = incRefs,
-                    lastHistorySyncAt = nowStr
+                val mergedState = TrackPulseMath.sanitizePersistedState(
+                    cur.copy(
+                        profiles = profiles,
+                        sensorMapping = mapping,
+                        history = mergedHistory,
+                        sheetsRefs = refs,
+                        sheetsIncompleteRefs = incRefs,
+                        lastHistorySyncAt = nowStr
+                    )
                 )
+                val histResult = TrackPulseMath.applyHistoricalHrToProfiles(mergedState)
+                hrChangedSummaries = histResult.changedSummaries
+                histResult.updatedState
+            }
+
+            if (triggerAutoDrivePushOnHrChange && hrChangedSummaries.isNotEmpty()) {
+                scheduleAutoSaveProfilesToDrive()
             }
 
             val oldHint = if (skippedOldRows > 0) " ($skippedOldRows vor ${TrackPulseConstants.SYNC_START_DATE} ignoriert)" else ""
             val localHint = if (localUnsyncedCount > 0) " · $localUnsyncedCount lokale neue Einheit(en) behalten" else ""
-            val sensorKeysTxt = data.sessions.keys.joinToString(", ").ifBlank { "keine Sensor-Tabs" }
+            val hrHint = if (hrChangedSummaries.isNotEmpty()) " · Historische HF aktualisiert (${hrChangedSummaries.joinToString(", ")})" else ""
+            val sensorKeysTxt = syncedSensorNames.joinToString(", ").ifBlank { "keine Sensor-Tabs" }
             _uiState.update {
                 it.copy(
                     isSheetsSyncing = false,
@@ -1651,12 +1734,12 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                     sheetsSyncBadgeType = "ok",
                     sheetsSyncFeedback = ExportFeedback(
                         title = "✅ Google Sheets abgeglichen ($nowStr)",
-                        detail = "$totalRows Cloud-Einheiten · $athletesSynced Athlet(en) geladen ($sensorKeysTxt)$localHint$oldHint."
+                        detail = "$totalRows Cloud-Einheiten · $athletesSynced Athlet(en) geladen ($sensorKeysTxt)$localHint$hrHint$oldHint."
                     )
                 )
             }
-            if (!isAuto) showToast("☁️ Google Sheets geladen: $totalRows Einheiten · $athletesSynced Athlet(en)")
-            athletesSynced
+            if (!isAuto) showToast("☁️ Google Sheets geladen: $totalRows Einheiten · $athletesSynced Athlet(en)$hrHint")
+            SheetsSyncOutcome(athletesSynced = athletesSynced, hrUpdatedProfiles = hrChangedSummaries)
         } catch (e: Exception) {
             val msg = e.message ?: e::class.java.simpleName
             _uiState.update {
@@ -1672,7 +1755,7 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                 )
             }
             if (!isAuto) showToast("⚠️ Sheets-Abruf fehlgeschlagen: $msg")
-            0
+            SheetsSyncOutcome()
         }
     }
 
@@ -1878,7 +1961,7 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
             TrackPulseConstants.KNOWN_SENSORS.forEachIndexed { idx, sensor ->
                 if (idx < lastThree.size) nextMap[sensor] = lastThree[idx].id
             }
-            p.copy(sensorMapping = nextMap)
+            TrackPulseMath.applyHistoricalHrToProfiles(p.copy(sensorMapping = nextMap)).updatedState
         }
         refreshActiveAthleteDisplayNames()
         if (lastThree.isNotEmpty()) {
@@ -1894,10 +1977,13 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun setManualSensorMapping(sensor: String, profileId: String) {
-        updatePersisted { p -> p.copy(sensorMapping = p.sensorMapping + (sensor to profileId)) }
+        updatePersisted { p ->
+            val mapped = p.copy(sensorMapping = p.sensorMapping + (sensor to profileId))
+            TrackPulseMath.applyHistoricalHrToProfiles(mapped).updatedState
+        }
         refreshActiveAthleteDisplayNames()
         scheduleAutoSaveProfilesToDrive()
-        showToast("Zuordnung für $sensor gespeichert – Drive & Übersicht werden aktualisiert.")
+        showToast("Zuordnung für $sensor gespeichert – historische HF, Drive & Übersicht werden aktualisiert.")
     }
 
     fun addAthleteProfile(
@@ -2041,7 +2127,10 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
     fun importJsonBackupText(rawJson: String) {
         try {
             val restored = storage.parseBackupJson(rawJson, _uiState.value.persisted)
-            updatePersisted { restored }
+            val cleaned = TrackPulseMath.sanitizePersistedState(restored)
+            val hist = TrackPulseMath.applyHistoricalHrToProfiles(cleaned)
+            updatePersisted { hist.updatedState }
+            if (hist.changedSummaries.isNotEmpty()) scheduleAutoSaveProfilesToDrive()
             showToast("✅ JSON-Backup erfolgreich importiert!")
         } catch (e: Exception) {
             showToast("Ungültige Backup-Datei: ${e.message}")
@@ -2092,7 +2181,9 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
             try {
                 val res = sheetsClient.loadBackupFromDrive(url)
                 if (!res.ok) throw IllegalStateException(res.error ?: "Unerwartete Antwort")
-                val preview = storage.parseBackupJson(res.backupJson, PersistedAppState())
+                val preview = TrackPulseMath.sanitizePersistedState(
+                    storage.parseBackupJson(res.backupJson, PersistedAppState())
+                )
                 _uiState.update {
                     it.copy(
                         isCloudBackupBusy = false,
@@ -2118,7 +2209,10 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         val pending = _uiState.value.pendingCloudRestore ?: return
         try {
             val restored = storage.parseBackupJson(pending.backupJson, _uiState.value.persisted)
-            updatePersisted { restored }
+            val cleaned = TrackPulseMath.sanitizePersistedState(restored)
+            val hist = TrackPulseMath.applyHistoricalHrToProfiles(cleaned)
+            updatePersisted { hist.updatedState }
+            if (hist.changedSummaries.isNotEmpty()) scheduleAutoSaveProfilesToDrive()
             _uiState.update {
                 it.copy(
                     pendingCloudRestore = null,

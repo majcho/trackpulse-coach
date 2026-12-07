@@ -96,10 +96,18 @@ data class TrackPulseUiState(
         get() {
             val set = LinkedHashSet<String>()
             set.addAll(TrackPulseConstants.KNOWN_SENSORS)
-            persisted.history.forEach { if (it.sensor.isNotBlank()) set.add(it.sensor) }
+            persisted.history.forEach {
+                if (it.sensor.isNotBlank() && !com.example.domain.TrackPulseMath.isNonSensorInfoTab(it.sensor)) {
+                    set.add(it.sensor)
+                }
+            }
             activeAthletes.forEach { if (it.sensorName.isNotBlank()) set.add(it.sensorName) }
             gatt.connectedDeviceName?.let { if (it.isNotBlank()) set.add(it) }
-            persisted.sheetsRefs.keys.forEach { if (it.isNotBlank()) set.add(it) }
+            persisted.sheetsRefs.keys.forEach {
+                if (it.isNotBlank() && !com.example.domain.TrackPulseMath.isNonSensorInfoTab(it)) {
+                    set.add(it)
+                }
+            }
             return set.toList()
         }
 }

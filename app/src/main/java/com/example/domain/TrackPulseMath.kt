@@ -33,6 +33,20 @@ object TrackPulseMath {
         val skippedHr: Int
     )
 
+    data class HistoricalAthleteHrStats(
+        val profileId: String,
+        val sessionCount: Int,
+        val minHr: Int?,
+        val minHrDate: String?,
+        val maxHr: Int?,
+        val maxHrDate: String?
+    )
+
+    data class HistoricalHrUpdateResult(
+        val updatedState: PersistedAppState,
+        val changedSummaries: List<String>
+    )
+
     fun pad2(n: Int): String = abs(n).toString().padStart(2, '0')
 
     fun formatStopwatchMs(ms: Long): String {
@@ -100,6 +114,9 @@ object TrackPulseMath {
         }
         return cal.timeInMillis
     }
+
+    fun isValidGermanDate(dateStr: String?): Boolean =
+        dateRegex.matches(dateStr?.trim().orEmpty())
 
     fun isBeforeSyncStart(dateStr: String?): Boolean {
         val ms = parseGermanDateTimeToMs(dateStr, "00:00")
@@ -462,6 +479,156 @@ object TrackPulseMath {
             state.profiles.find { it.name.trim().lowercase(Locale.GERMANY) == name }?.let { return it }
         }
         return getAthleteForSensor(state, h.sensor)
+    }
+
+    private val NON_SENSOR_TAB_NAMES = setOf(
+        "übersicht",
+        "uebersicht",
+        "chileaf synopse",
+        "synopse",
+        "info",
+        "notizen",
+        "readme",
+        "vorlage",
+        "template"
+    )
+
+    fun isNonSensorInfoTab(tabName: String): Boolean {
+        val norm = tabName.trim().lowercase(Locale.GERMANY)
+        if (norm.isEmpty()) return true
+        if (norm in NON_SENSOR_TAB_NAMES) return true
+        if (norm.contains("synopse") || norm.contains("übersicht")) return true
+        return false
+    }
+
+    /**
+     * Removes stale non-session entries (e.g. documentation tabs like "Chileaf Synopse"
+     * or rows without a valid German DD.MM.YYYY date) from local history and Sheets refs.
+     */
+    fun sanitizePersistedState(state: PersistedAppState): PersistedAppState {
+        val cleanHistory = state.history.filter { h ->
+            isValidGermanDate(h.date) && !isNonSensorInfoTab(h.sensor)
+        }
+        val validSensorsFromHistory = cleanHistory.mapNotNull { it.sensor.trim().takeIf { s -> s.isNotEmpty() } }.toSet()
+        val allowedSensors = (TrackPulseConstants.KNOWN_SENSORS + state.sensorMapping.keys + validSensorsFromHistory)
+            .filterNot { isNonSensorInfoTab(it) }
+            .toSet()
+
+        fun cleanRefsMap(raw: Map<String, List<String>>): Map<String, List<String>> {
+            val out = LinkedHashMap<String, List<String>>()
+            raw.forEach { (sensor, keys) ->
+                if (!isNonSensorInfoTab(sensor) && (sensor in allowedSensors || keys.any { isValidGermanDate(it.substringBefore("|")) })) {
+                    val validKeys = keys.filter { isValidGermanDate(it.substringBefore("|")) }
+                    if (sensor in TrackPulseConstants.KNOWN_SENSORS || validKeys.isNotEmpty()) {
+                        out[sensor] = validKeys
+                    }
+                }
+            }
+            TrackPulseConstants.KNOWN_SENSORS.forEach { s -> out.putIfAbsent(s, emptyList()) }
+            return out
+        }
+
+        val cleanMapping = state.sensorMapping
+            .filterKeys { !isNonSensorInfoTab(it) }
+            .toMutableMap()
+        TrackPulseConstants.KNOWN_SENSORS.forEach { s -> cleanMapping.putIfAbsent(s, "") }
+
+        return state.copy(
+            history = cleanHistory,
+            sensorMapping = cleanMapping,
+            sheetsRefs = cleanRefsMap(state.sheetsRefs),
+            sheetsIncompleteRefs = cleanRefsMap(state.sheetsIncompleteRefs)
+        )
+    }
+
+    /**
+     * Computes historical minimum and maximum valid heart rate (30..230 BPM) per athlete profile
+     * across all valid sessions/logs (Google Sheets, CL831 0x22, Stopwatch, HRV).
+     */
+    fun computeHistoricalHrStatsByProfile(state: PersistedAppState): Map<String, HistoricalAthleteHrStats> {
+        data class Acc(
+            var count: Int = 0,
+            var minHr: Int? = null,
+            var minDate: String? = null,
+            var maxHr: Int? = null,
+            var maxDate: String? = null
+        )
+
+        val accByProfile = LinkedHashMap<String, Acc>()
+        state.profiles.forEach { p -> accByProfile[p.id] = Acc() }
+
+        state.history.forEach { session ->
+            if (!isValidGermanDate(session.date) || isNonSensorInfoTab(session.sensor)) return@forEach
+            val profile = getProfileForEntry(state, session) ?: return@forEach
+            val acc = accByProfile.getOrPut(profile.id) { Acc() }
+
+            val validSamples = session.samples.filter { it in 30..230 }
+            val sampleMax = validSamples.maxOrNull()
+            val sampleMin = validSamples.minOrNull()
+
+            val sessionMax = listOfNotNull(
+                session.maxHr?.takeIf { it in 30..230 },
+                sampleMax
+            ).maxOrNull()
+
+            val sessionMin = listOfNotNull(
+                session.minHr?.takeIf { it in 30..230 },
+                sampleMin,
+                if (session.source == "HRV-Messung") session.avgHr?.takeIf { it in 30..120 } else null
+            ).minOrNull()
+
+            if (sessionMax != null || sessionMin != null) {
+                acc.count++
+                if (sessionMax != null && (acc.maxHr == null || sessionMax > acc.maxHr!!)) {
+                    acc.maxHr = sessionMax
+                    acc.maxDate = session.date
+                }
+                if (sessionMin != null && (acc.minHr == null || sessionMin < acc.minHr!!)) {
+                    acc.minHr = sessionMin
+                    acc.minDate = session.date
+                }
+            }
+        }
+
+        return accByProfile.mapValues { (profId, acc) ->
+            HistoricalAthleteHrStats(
+                profileId = profId,
+                sessionCount = acc.count,
+                minHr = acc.minHr,
+                minHrDate = acc.minDate,
+                maxHr = acc.maxHr,
+                maxHrDate = acc.maxDate
+            )
+        }
+    }
+
+    /**
+     * Automatically updates each athlete profile's maxHr and restHr from their historical
+     * min/max pulse logs whenever a valid historical value differs from the stored value.
+     */
+    fun applyHistoricalHrToProfiles(state: PersistedAppState): HistoricalHrUpdateResult {
+        val statsMap = computeHistoricalHrStatsByProfile(state)
+        val changes = mutableListOf<String>()
+
+        val updatedProfiles = state.profiles.map { prof ->
+            val st = statsMap[prof.id] ?: return@map prof
+            if (st.sessionCount == 0) return@map prof
+
+            val nextMaxHr = st.maxHr?.takeIf { it in 120..230 } ?: prof.maxHr
+            val nextRestHr = st.minHr?.takeIf { it in 30..110 && it < nextMaxHr } ?: prof.restHr
+
+            if (nextMaxHr != prof.maxHr || nextRestHr != prof.restHr) {
+                changes.add("${prof.name}: Ruhe $nextRestHr / Max $nextMaxHr BPM")
+                prof.copy(maxHr = nextMaxHr, restHr = nextRestHr)
+            } else {
+                prof
+            }
+        }
+
+        return HistoricalHrUpdateResult(
+            updatedState = if (changes.isNotEmpty()) state.copy(profiles = updatedProfiles) else state,
+            changedSummaries = changes
+        )
     }
 
     fun isKeyInSheets(state: PersistedAppState, sensor: String, date: String, time: String): Boolean {
