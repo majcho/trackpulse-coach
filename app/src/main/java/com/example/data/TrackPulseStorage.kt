@@ -6,8 +6,11 @@ import com.example.model.DeviceInfoRecord
 import com.example.model.DriveProfilesPayload
 import com.example.model.HistorySession
 import com.example.model.HrvSummary
+import com.example.model.IntervalStep
+import com.example.model.IntervalUnit
 import com.example.model.KnownBleDevice
 import com.example.model.PersistedAppState
+import com.example.model.SavedIntervalProgram
 import com.example.model.TrackPulseConstants
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -188,6 +191,59 @@ class TrackPulseStorage(private val context: Context) {
             KnownBleDevice(addr, name)
         } ?: base.knownBleDevices
 
+        val selectedBleSensorName = root.str("selectedBleSensorName") ?: base.selectedBleSensorName
+        val selectedBleSensorAddress = root.str("selectedBleSensorAddress") ?: base.selectedBleSensorAddress
+
+        val recentIntervalPrograms = root["recentIntervalPrograms"]?.asJsonArrayOrNull()?.mapNotNull { el ->
+            val obj = el.asJsonObjectOrNull() ?: return@mapNotNull null
+            val id = obj.str("id") ?: return@mapNotNull null
+            val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val progDistUnit = if (obj.str("distanceUnit").equals("SEC", ignoreCase = true)) IntervalUnit.SEC else IntervalUnit.M
+            val progTpUnit = if (obj.str("trabPauseUnit").equals("SEC", ignoreCase = true)) IntervalUnit.SEC else IntervalUnit.M
+            val progTargetCols = obj["targetColumns"]?.asJsonArrayOrNull()
+                ?.map { (it as? JsonPrimitive)?.contentOrNull.orEmpty() }
+                ?.takeIf { it.isNotEmpty() }
+                ?: TrackPulseConstants.DEFAULT_TARGET_COLUMNS
+            val steps = obj["steps"]?.asJsonArrayOrNull()?.mapNotNull { sEl ->
+                val sObj = sEl.asJsonObjectOrNull() ?: return@mapNotNull null
+                val sId = sObj.str("id") ?: "step_${System.nanoTime()}"
+                val sDistUnit = sObj.str("distanceUnit")?.let {
+                    if (it.equals("SEC", ignoreCase = true)) IntervalUnit.SEC else IntervalUnit.M
+                } ?: progDistUnit
+                val sTpUnit = sObj.str("trabPauseUnit")?.let {
+                    if (it.equals("SEC", ignoreCase = true)) IntervalUnit.SEC else IntervalUnit.M
+                } ?: progTpUnit
+                val rawPace = sObj.str("targetPace").orEmpty()
+                val rawValues = sObj["targetValues"]?.asJsonArrayOrNull()
+                    ?.map { (it as? JsonPrimitive)?.contentOrNull.orEmpty() }
+                    ?: if (rawPace.isNotBlank()) listOf(rawPace) else emptyList()
+                val normalizedValues = List(progTargetCols.size.coerceAtLeast(1)) { idx ->
+                    rawValues.getOrElse(idx) { "" }
+                }
+                IntervalStep(
+                    id = sId,
+                    distanceM = sObj.str("distanceM").orEmpty(),
+                    trabPauseM = sObj.str("trabPauseM").orEmpty(),
+                    targetPace = normalizedValues.firstOrNull().orEmpty(),
+                    targetValues = normalizedValues,
+                    distanceUnit = sDistUnit,
+                    trabPauseUnit = sTpUnit
+                )
+            }.orEmpty()
+            if (steps.isEmpty()) return@mapNotNull null
+            SavedIntervalProgram(
+                id = id,
+                name = name,
+                steps = steps,
+                distanceUnit = progDistUnit,
+                trabPauseUnit = progTpUnit,
+                targetColumns = progTargetCols,
+                savedAt = obj.str("savedAt").orEmpty()
+            )
+        }?.take(TrackPulseConstants.MAX_RECENT_INTERVAL_PROGRAMS)
+            ?.takeIf { it.isNotEmpty() }
+            ?: base.recentIntervalPrograms
+
         return PersistedAppState(
             theme = theme,
             profiles = profiles,
@@ -202,7 +258,10 @@ class TrackPulseStorage(private val context: Context) {
             lastProfilesSyncAt = lastProfilesSyncAt,
             lastHistorySyncAt = lastHistorySyncAt,
             deviceInfo = deviceInfo,
-            knownBleDevices = knownBleDevices
+            knownBleDevices = knownBleDevices,
+            selectedBleSensorName = selectedBleSensorName,
+            selectedBleSensorAddress = selectedBleSensorAddress,
+            recentIntervalPrograms = recentIntervalPrograms
         )
     }
 

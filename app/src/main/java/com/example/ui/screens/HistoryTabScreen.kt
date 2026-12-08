@@ -17,14 +17,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -88,6 +92,41 @@ fun HistoryTabScreen(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Quick bar: Sheets laden & Sonnenlicht (moved from Live & Stoppuhr)
+        item(key = "history_quick_actions") {
+            TpCard {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    StatusTag(
+                        text = state.sheetsSyncBadgeText,
+                        tone = when (state.sheetsSyncBadgeType) {
+                            "ok" -> TagTone.SHEETS
+                            "warn" -> TagTone.WARN
+                            else -> TagTone.NEUTRAL
+                        }
+                    )
+                    TpButton(
+                        text = "Sheets laden",
+                        onClick = { viewModel.syncFromGoogleSheets(isAuto = false) },
+                        icon = Icons.Default.Sync,
+                        enabled = !state.isSheetsSyncing,
+                        compact = true,
+                        tag = "btn_sync_sheets_now"
+                    )
+                    TpButton(
+                        text = if (state.isSunlight) "Dark Mode" else "Sonnenlicht",
+                        onClick = { viewModel.toggleTheme() },
+                        icon = if (state.isSunlight) Icons.Default.DarkMode else Icons.Default.LightMode,
+                        compact = true,
+                        tag = "btn_toggle_theme"
+                    )
+                }
+            }
+        }
+
         // Box 1: Google Sheets Reference Sync
         item(key = "sheets_ref_card") {
             val refCount = state.persisted.sheetsRefs[state.sheetsSyncSelectedSensor]?.size ?: 0
@@ -230,32 +269,92 @@ fun HistoryTabScreen(
 
         // Box 2: CL831 Memory Import & Log-Paste
         item(key = "cl831_log_paste_card") {
+            val activeBle = state.activeTargetBleDevice
+            val activeBleAthlete = activeBle?.let { TrackPulseMath.getAthleteForSensor(state.persisted, it.name) }
             TpCard {
                 Text("CL831 Speicher-Import & Log-Paste", style = MaterialTheme.typography.titleMedium, color = c.text)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Kopiere ein CL831-Diagnose-Log (cmd=0x21 und/oder cmd=0x22) hinein, prüfe es gegen Google Sheets und importiere gezielt neue Einheiten.",
+                    text = "Liest automatisch das auf der Eingangsseite gewählte BLE-Gerät aus oder importiert ein kopiertes CL831-Log (cmd=0x21 / cmd=0x22).",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textMuted
                 )
                 Spacer(Modifier.height(10.dp))
 
-                TpDropdownSelector(
-                    label = "Ziel-Sensor für Log-Import:",
-                    selectedValue = state.logPasteSelectedSensor,
-                    options = sensorOptions,
-                    onSelect = { viewModel.setLogPasteSensor(it) }
-                )
-                Spacer(Modifier.height(8.dp))
-                TpButton(
-                    text = "Live aus CL831 auslesen",
-                    onClick = { viewModel.openGattModal() },
-                    style = TpButtonStyle.ACCENT,
-                    icon = Icons.Default.Sensors,
-                    modifier = Modifier.fillMaxWidth(),
-                    compact = true,
-                    tag = "btn_open_cl831_from_history"
-                )
+                if (activeBle != null) {
+                    val sensorLabel = if (activeBleAthlete != null) {
+                        "${activeBle.name} (${activeBleAthlete.name})"
+                    } else {
+                        activeBle.name
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = c.bgInput,
+                        border = BorderStroke(1.dp, c.accent.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("history_active_ble_target")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "AUSGEWÄHLTES BLE-GERÄT (EINGANGSSEITE)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = c.textMuted
+                                )
+                                Text(
+                                    text = sensorLabel,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = c.text,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            StatusTag(text = "Auto-Connect", tone = TagTone.NEW)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    TpButton(
+                        text = "Live aus ${activeBle.name} auslesen",
+                        onClick = { viewModel.openGattModal() },
+                        style = TpButtonStyle.ACCENT,
+                        icon = Icons.Default.Sensors,
+                        modifier = Modifier.fillMaxWidth(),
+                        compact = true,
+                        tag = "btn_open_cl831_from_history"
+                    )
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = c.tagWarnBg,
+                        border = BorderStroke(1.dp, c.tagWarnBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("history_no_ble_selected")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Kein BLE-Gerät ausgewählt. Bitte wähle zuerst auf der Eingangsseite („Live & Stoppuhr“) deinen Pulssensor aus.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.text
+                            )
+                            TpButton(
+                                text = "Sensor auf Eingangsseite wählen",
+                                onClick = { viewModel.goToLiveForBleSelection() },
+                                style = TpButtonStyle.PRIMARY,
+                                icon = Icons.Default.Bluetooth,
+                                compact = true,
+                                tag = "btn_history_select_ble_on_live"
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 TpTextField(
                     value = state.logPasteInput,

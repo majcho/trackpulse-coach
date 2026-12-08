@@ -75,12 +75,17 @@ import java.util.Locale
 fun GattDiagnosticModal(
     state: TrackPulseUiState,
     viewModel: TrackPulseViewModel,
-    onRequestGattScan: () -> Unit
+    onRunWithBlePermissions: (() -> Unit) -> Unit
 ) {
     if (!state.gatt.isOpen) return
     val c = LocalTrackPulseColors.current
     val g = state.gatt
-    val sensorName = g.connectedDeviceName ?: TrackPulseConstants.KNOWN_SENSORS.first()
+    val targetDevice = state.activeTargetBleDevice
+    val sensorName = g.connectedDeviceName
+        ?: targetDevice?.name
+        ?: TrackPulseConstants.KNOWN_SENSORS.first()
+    val targetAthlete = targetDevice?.let { TrackPulseMath.getAthleteForSensor(state.persisted, it.name) }
+    val isConnected = !g.connectedDeviceName.isNullOrBlank()
 
     Dialog(
         onDismissRequest = { viewModel.closeGattModal() },
@@ -109,12 +114,12 @@ fun GattDiagnosticModal(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "BLE GATT-Diagnose & CL831 Speicher",
+                            text = "CL831 Speicher auslesen",
                             style = MaterialTheme.typography.titleMedium,
                             color = c.text
                         )
                         Text(
-                            text = "Prüft Standard- und Chileaf/sPulse-Dienste (Verbindung bleibt bis „Trennen“ offen).",
+                            text = "Verbindet automatisch mit dem auf der Eingangsseite gewählten BLE-Sensor.",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.textMuted
                         )
@@ -124,51 +129,150 @@ fun GattDiagnosticModal(
                     }
                 }
 
-                TpTextField(
-                    value = g.extraServiceUuid,
-                    onValueChange = { viewModel.updateGattExtraUuid(it) },
-                    placeholder = "Optional: Zusätzliche Service-UUID (z. B. aae28f00-71b5-42a1-8c3c-f9cf6ac969d0)"
-                )
+                // Single selected target sensor card (Fall A / B / C)
+                if (targetDevice != null) {
+                    val labelWithAthlete = if (targetAthlete != null) {
+                        "${targetDevice.name} (${targetAthlete.name})"
+                    } else {
+                        targetDevice.name
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = c.bgInput,
+                        border = BorderStroke(1.dp, if (isConnected) c.success else c.accent),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("gatt_selected_sensor_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "AUSGEWÄHLTER BLE-SENSOR",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = c.textMuted
+                                    )
+                                    Text(
+                                        text = labelWithAthlete,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = c.text,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (targetDevice.address.isNotBlank()) {
+                                        Text(
+                                            text = targetDevice.address,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = c.textMuted
+                                        )
+                                    }
+                                }
+                                StatusTag(
+                                    text = when {
+                                        g.isAutoConnecting -> "⏳ Verbindet…"
+                                        isConnected -> "🟢 Verbunden"
+                                        else -> "Auto-Connect bereit"
+                                    },
+                                    tone = when {
+                                        g.isAutoConnecting -> TagTone.NEW
+                                        isConnected -> TagTone.SHEETS
+                                        else -> TagTone.NEUTRAL
+                                    }
+                                )
+                            }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    TpButton(
-                        text = "Sensor scannen & GATT",
-                        onClick = onRequestGattScan,
-                        style = TpButtonStyle.PRIMARY,
-                        icon = Icons.Default.Sensors,
-                        compact = true,
-                        modifier = Modifier.weight(1f),
-                        tag = "btn_gatt_scan"
-                    )
-                    TpButton(
-                        text = "Trennen",
-                        onClick = { viewModel.disconnectGattDevice() },
-                        style = TpButtonStyle.DANGER,
-                        icon = Icons.Default.LinkOff,
-                        compact = true,
-                        modifier = Modifier.weight(0.6f),
-                        tag = "btn_gatt_disconnect"
-                    )
-                }
+                            if (g.isAutoConnecting) {
+                                LinearProgressIndicator(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(999.dp)),
+                                    color = c.accent,
+                                    trackColor = c.bgElevated
+                                )
+                            }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    TpButton(
-                        text = "Demo-Diagnose",
-                        onClick = { viewModel.showDemoGattReport() },
-                        icon = Icons.Default.PlayArrow,
-                        compact = true,
-                        modifier = Modifier.weight(1f),
-                        tag = "btn_gatt_demo"
-                    )
-                    TpButton(
-                        text = "Bericht kopieren",
-                        onClick = { viewModel.copyGattReport() },
-                        style = TpButtonStyle.SUCCESS,
-                        icon = Icons.Default.ContentCopy,
-                        compact = true,
-                        modifier = Modifier.weight(1f),
-                        tag = "btn_gatt_copy"
-                    )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (!isConnected) {
+                                    TpButton(
+                                        text = if (g.isAutoConnecting) "Verbindet…" else "Automatisch verbinden",
+                                        onClick = { onRunWithBlePermissions { viewModel.connectSelectedSensorToGatt() } },
+                                        style = TpButtonStyle.PRIMARY,
+                                        icon = Icons.Default.Sensors,
+                                        enabled = !g.isAutoConnecting,
+                                        compact = true,
+                                        tag = "btn_gatt_auto_connect"
+                                    )
+                                } else {
+                                    TpButton(
+                                        text = "Trennen",
+                                        onClick = { viewModel.disconnectGattDevice() },
+                                        style = TpButtonStyle.DANGER,
+                                        icon = Icons.Default.LinkOff,
+                                        compact = true,
+                                        tag = "btn_gatt_disconnect"
+                                    )
+                                }
+                                TpButton(
+                                    text = "Sensor auf Eingangsseite wechseln",
+                                    onClick = { viewModel.goToLiveForBleSelection() },
+                                    icon = Icons.Default.Bluetooth,
+                                    compact = true,
+                                    tag = "btn_gatt_switch_on_live"
+                                )
+                                TpButton(
+                                    text = "Log kopieren",
+                                    onClick = { viewModel.copyGattReport() },
+                                    icon = Icons.Default.ContentCopy,
+                                    compact = true,
+                                    tag = "btn_gatt_copy"
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    // Fall C: No BLE sensor selected on Eingangsseite yet
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = c.tagWarnBg,
+                        border = BorderStroke(1.dp, c.tagWarnBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("gatt_no_sensor_warning")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Kein BLE-Sensor ausgewählt",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = c.tagWarnText
+                            )
+                            Text(
+                                text = "Bitte wähle zuerst auf der Eingangsseite („Live & Stoppuhr“) dein BLE-Gerät aus. Danach verbindet sich die Historie automatisch direkt mit diesem Sensor.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.text
+                            )
+                            TpButton(
+                                text = "Sensor auf Eingangsseite wählen",
+                                onClick = { viewModel.goToLiveForBleSelection() },
+                                style = TpButtonStyle.PRIMARY,
+                                icon = Icons.Default.Bluetooth,
+                                compact = true,
+                                tag = "btn_gatt_select_on_live"
+                            )
+                        }
+                    }
                 }
 
                 Text(
@@ -178,7 +282,7 @@ fun GattDiagnosticModal(
                 )
 
                 if (g.reportText.isNotBlank()) {
-                    LogConsoleBox(text = g.reportText, maxHeightDp = 150)
+                    LogConsoleBox(text = g.reportText, maxHeightDp = 130)
                 }
 
                 // CL831 Memory Box
@@ -206,25 +310,28 @@ fun GattDiagnosticModal(
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             TpButton(
                                 text = "Auslesen, importieren & senden",
-                                onClick = { viewModel.cl831ImportAndSend() },
+                                onClick = { onRunWithBlePermissions { viewModel.cl831ImportAndSend() } },
                                 style = TpButtonStyle.SUCCESS,
                                 icon = Icons.Default.Bolt,
+                                enabled = targetDevice != null && !g.isAutoConnecting && !g.batchRunning,
                                 compact = true,
                                 tag = "btn_cl831_oneclick"
                             )
                             TpButton(
                                 text = "Speicher abfragen (Read-Only)",
-                                onClick = { viewModel.runCl831MemoryQuery() },
+                                onClick = { onRunWithBlePermissions { viewModel.runCl831MemoryQuery() } },
                                 style = TpButtonStyle.WARNING,
                                 icon = Icons.Default.Science,
+                                enabled = targetDevice != null && !g.isAutoConnecting && !g.batchRunning,
                                 compact = true,
                                 tag = "btn_cl831_query"
                             )
                             TpButton(
                                 text = "Uhrzeit setzen (UTC)",
-                                onClick = { viewModel.setCl831UtcTime() },
+                                onClick = { onRunWithBlePermissions { viewModel.setCl831UtcTime() } },
                                 style = TpButtonStyle.PRIMARY,
                                 icon = Icons.Default.AccessTime,
+                                enabled = targetDevice != null && !g.isAutoConnecting,
                                 compact = true,
                                 tag = "btn_cl831_utc"
                             )
@@ -288,11 +395,11 @@ fun GattDiagnosticModal(
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 TpButton(
                                     text = "Alle NEUEN importieren",
-                                    onClick = { viewModel.batchImportCl831Sessions(onlyNew = true) },
+                                    onClick = { onRunWithBlePermissions { viewModel.batchImportCl831Sessions(onlyNew = true) } },
                                     style = TpButtonStyle.SUCCESS,
                                     icon = Icons.Default.Download,
                                     compact = true,
-                                    enabled = !g.batchRunning
+                                    enabled = targetDevice != null && !g.batchRunning && !g.isAutoConnecting
                                 )
                                 if (g.batchRunning) {
                                     TpButton(
@@ -377,8 +484,9 @@ fun GattDiagnosticModal(
                                             }
                                             TpButton(
                                                 text = "Abrufen (0x22)",
-                                                onClick = { viewModel.fetchSingleCl831Session(item.tsSec) },
+                                                onClick = { onRunWithBlePermissions { viewModel.fetchSingleCl831Session(item.tsSec) } },
                                                 style = TpButtonStyle.SUCCESS,
+                                                enabled = targetDevice != null && !g.isAutoConnecting,
                                                 compact = true
                                             )
                                         }
@@ -446,18 +554,13 @@ fun BleScanDialog(
 ) {
     if (!state.isBleScanDialogOpen) return
     val c = LocalTrackPulseColors.current
-    val title = if (state.bleScanPurpose == BleScanPurpose.LIVE_CONNECT) {
-        "BLE-Pulssensor verbinden"
-    } else {
-        "Sensor für GATT-Diagnose wählen"
-    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Bluetooth, contentDescription = null, tint = c.primary)
-                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text("BLE-Pulssensor wählen", style = MaterialTheme.typography.titleMedium)
             }
         },
         text = {
@@ -475,8 +578,8 @@ fun BleScanDialog(
                     }
                 } else {
                     Text(
-                        text = if (state.scannedDevices.isEmpty()) "Keine BLE-Sensoren gefunden. Prüfe, ob der Sensor eingeschaltet ist."
-                        else "Scan abgeschlossen (${state.scannedDevices.size} Gerät(e)).",
+                        text = if (state.scannedDevices.isEmpty()) "Keine BLE-Pulssensoren gefunden. Prüfe, ob dein sPulse/CL831 eingeschaltet ist."
+                        else "Scan abgeschlossen (${state.scannedDevices.size} Pulssensor(en)).",
                         style = MaterialTheme.typography.bodySmall,
                         color = c.textMuted
                     )

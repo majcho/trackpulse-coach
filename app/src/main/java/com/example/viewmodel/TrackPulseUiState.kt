@@ -92,6 +92,77 @@ data class TrackPulseUiState(
 ) {
     val isSunlight: Boolean get() = persisted.theme == "sunlight"
 
+    val activeTargetBleDevice: com.example.model.KnownBleDevice?
+        get() {
+            val savedName = persisted.selectedBleSensorName.trim()
+            if (savedName.isNotEmpty()) {
+                val resolvedAddr = persisted.selectedBleSensorAddress.trim().ifEmpty {
+                    activeAthletes.firstOrNull { it.sensorName.equals(savedName, ignoreCase = true) }?.macAddress
+                        ?: persisted.knownBleDevices.lastOrNull { it.name.equals(savedName, ignoreCase = true) }?.address
+                        ?: ""
+                }
+                return com.example.model.KnownBleDevice(address = resolvedAddr, name = savedName)
+            }
+            val live = activeAthletes.lastOrNull { !it.isDemo && it.sensorName.isNotBlank() }
+            if (live != null) {
+                return com.example.model.KnownBleDevice(address = live.macAddress.orEmpty(), name = live.sensorName)
+            }
+            val known = persisted.knownBleDevices.lastOrNull { it.name.isNotBlank() }
+            if (known != null) return known
+            return null
+        }
+
+    val stopwatchAthletes: List<StopwatchAthleteItem>
+        get() {
+            val out = mutableListOf<StopwatchAthleteItem>()
+            val matchedProfileIds = mutableSetOf<String>()
+
+            // 1. Connected live athletes first (with live BLE heart rate)
+            activeAthletes.forEach { a ->
+                val prof = com.example.domain.TrackPulseMath.getAthleteForSensor(persisted, a.sensorName)
+                val fullName = prof?.name ?: a.displayName
+                val firstName = fullName.trim().substringBefore(" ").ifBlank { fullName }
+                val key = prof?.id ?: a.id
+                if (prof != null) matchedProfileIds.add(prof.id)
+                out.add(
+                    StopwatchAthleteItem(
+                        key = key,
+                        firstName = firstName,
+                        fullName = fullName,
+                        sensorName = a.sensorName,
+                        activeAthleteId = a.id,
+                        profileId = prof?.id,
+                        liveBpm = a.bpm,
+                        maxHr = prof?.maxHr ?: 195,
+                        isLiveConnected = true
+                    )
+                )
+            }
+
+            // 2. Saved athlete profiles not yet live-connected (so stopwatch works immediately on track)
+            persisted.profiles.forEach { prof ->
+                if (prof.id !in matchedProfileIds) {
+                    val assignedSensor = persisted.sensorMapping.entries
+                        .firstOrNull { it.value == prof.id }?.key.orEmpty()
+                    val firstName = prof.name.trim().substringBefore(" ").ifBlank { prof.name }
+                    out.add(
+                        StopwatchAthleteItem(
+                            key = prof.id,
+                            firstName = firstName,
+                            fullName = prof.name,
+                            sensorName = assignedSensor,
+                            activeAthleteId = null,
+                            profileId = prof.id,
+                            liveBpm = 0,
+                            maxHr = prof.maxHr,
+                            isLiveConnected = false
+                        )
+                    )
+                }
+            }
+            return out
+        }
+
     val allKnownSensors: List<String>
         get() {
             val set = LinkedHashSet<String>()
@@ -111,3 +182,15 @@ data class TrackPulseUiState(
             return set.toList()
         }
 }
+
+data class StopwatchAthleteItem(
+    val key: String,
+    val firstName: String,
+    val fullName: String,
+    val sensorName: String,
+    val activeAthleteId: String?,
+    val profileId: String?,
+    val liveBpm: Int,
+    val maxHr: Int,
+    val isLiveConnected: Boolean
+)

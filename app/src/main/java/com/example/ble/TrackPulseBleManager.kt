@@ -62,40 +62,57 @@ class TrackPulseBleManager(
     private var scanCallback: ScanCallback? = null
     private var isScanning = false
 
+    // Silent single-device targeted scan (no multi-device popup)
+    private var targetedScanCallback: ScanCallback? = null
+    private var targetedScanActive = false
+
     // Dedicated GATT Diagnostic & CL831 connection
     private var gattConn: GattDiagnosticConnection? = null
 
     fun isBluetoothSupported(): Boolean = adapter != null
     fun isBluetoothEnabled(): Boolean = adapter?.isEnabled == true
 
+    private fun isRelevantPulseSensor(name: String?, serviceUuids: List<ParcelUuid>): Boolean {
+        val hasHrUuid = serviceUuids.any {
+            it.uuid.toString().equals(TrackPulseConstants.UUID_HR_SERVICE, ignoreCase = true) ||
+                it == ParcelUuid.fromString(TrackPulseConstants.UUID_HR_SERVICE)
+        }
+        val hasChileaf = serviceUuids.any {
+            it.uuid.toString().equals(TrackPulseConstants.UUID_CHILEAF_SERVICE, ignoreCase = true)
+        }
+        val n = name?.trim().orEmpty()
+        val matchesName = n.isNotEmpty() && (
+            n.startsWith("sPulse", ignoreCase = true) ||
+                n.startsWith("CL831", ignoreCase = true) ||
+                n.contains("Chileaf", ignoreCase = true) ||
+                n.contains("Pulse", ignoreCase = true) ||
+                n.contains("HRM", ignoreCase = true) ||
+                n.startsWith("Polar", ignoreCase = true) ||
+                n.startsWith("Garmin", ignoreCase = true) ||
+                n.startsWith("Wahoo", ignoreCase = true) ||
+                n.startsWith("Coospo", ignoreCase = true) ||
+                n.startsWith("Magene", ignoreCase = true)
+            )
+        return hasHrUuid || hasChileaf || matchesName
+    }
+
+    private fun normalizeBleName(name: String?): String =
+        name?.replace(" ", "")?.trim()?.lowercase(Locale.ROOT).orEmpty()
+
     fun startScan(durationMs: Long = 10000L): Boolean {
         val btAdapter = adapter ?: return false
         if (!btAdapter.isEnabled) return false
         val scanner = btAdapter.bluetoothLeScanner ?: return false
+        stopTargetedSilentScan()
         stopScan()
 
-        val seen = ConcurrentHashMap<String, Boolean>()
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val dev = result.device ?: return
                 val addr = dev.address ?: return
                 val name = dev.name ?: result.scanRecord?.deviceName
                 val serviceUuids = result.scanRecord?.serviceUuids.orEmpty()
-                val hasHrUuid = serviceUuids.any {
-                    it.uuid.toString().equals(TrackPulseConstants.UUID_HR_SERVICE, ignoreCase = true) ||
-                        it == ParcelUuid.fromString(TrackPulseConstants.UUID_HR_SERVICE)
-                }
-                val hasChileaf = serviceUuids.any {
-                    it.uuid.toString().equals(TrackPulseConstants.UUID_CHILEAF_SERVICE, ignoreCase = true)
-                }
-                val matchesName = !name.isNullOrBlank() && (
-                    name.startsWith("sPulse", ignoreCase = true) ||
-                        name.startsWith("CL831", ignoreCase = true) ||
-                        name.contains("HR", ignoreCase = true) ||
-                        name.contains("Pulse", ignoreCase = true)
-                    )
-                if (hasHrUuid || hasChileaf || matchesName || !name.isNullOrBlank()) {
-                    seen[addr] = true
+                if (isRelevantPulseSensor(name, serviceUuids)) {
                     listener.onDeviceScanned(
                         ScannedBleDevice(
                             address = addr,
@@ -133,6 +150,68 @@ class TrackPulseBleManager(
         listener.onScanStopped()
     }
 
+    fun startTargetedSilentScan(
+        targetName: String,
+        durationMs: Long = 10000L,
+        onFound: (ScannedBleDevice) -> Unit,
+        onTimeout: () -> Unit
+    ): Boolean {
+        val btAdapter = adapter ?: return false
+        if (!btAdapter.isEnabled) return false
+        val scanner = btAdapter.bluetoothLeScanner ?: return false
+        val normalizedTarget = normalizeBleName(targetName)
+        if (normalizedTarget.isEmpty()) return false
+
+        stopScan()
+        stopTargetedSilentScan()
+
+        var matched = false
+        val cb = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                if (matched || !targetedScanActive) return
+                val dev = result.device ?: return
+                val addr = dev.address ?: return
+                val name = dev.name ?: result.scanRecord?.deviceName ?: return
+                if (normalizeBleName(name) == normalizedTarget) {
+                    matched = true
+                    stopTargetedSilentScan()
+                    onFound(
+                        ScannedBleDevice(
+                            address = addr,
+                            name = name.trim(),
+                            rssi = result.rssi
+                        )
+                    )
+                }
+            }
+        }
+        targetedScanCallback = cb
+        targetedScanActive = true
+        val settings = ScanSettings.Builder()
+            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .build()
+        scanner.startScan(null, settings, cb)
+
+        scope.launch {
+            delay(durationMs)
+            if (targetedScanActive && targetedScanCallback === cb && !matched) {
+                stopTargetedSilentScan()
+                onTimeout()
+            }
+        }
+        return true
+    }
+
+    fun stopTargetedSilentScan() {
+        val cb = targetedScanCallback ?: return
+        targetedScanCallback = null
+        targetedScanActive = false
+        try {
+            adapter?.bluetoothLeScanner?.stopScan(cb)
+        } catch (_: Exception) {
+        }
+    }
+
     fun connectLiveSensor(address: String, fallbackName: String) {
         val btAdapter = adapter ?: return
         if (liveConnections.containsKey(address)) return
@@ -145,6 +224,8 @@ class TrackPulseBleManager(
         liveConnections[address] = conn
         conn.connect()
     }
+
+    fun isLiveSensorConnected(address: String): Boolean = liveConnections.containsKey(address)
 
     fun disconnectLiveSensor(address: String) {
         val conn = liveConnections.remove(address) ?: return
@@ -166,6 +247,7 @@ class TrackPulseBleManager(
 
     fun isGattConnected(): Boolean = gattConn?.isReady == true
     fun gattDeviceName(): String? = gattConn?.sensorName
+    fun gattDeviceAddress(): String? = gattConn?.address
 
     suspend fun writeChileafFrame(label: String, frame: ByteArray): Boolean {
         val conn = gattConn ?: return false
@@ -183,6 +265,7 @@ class TrackPulseBleManager(
 
     fun releaseAll() {
         stopScan()
+        stopTargetedSilentScan()
         liveConnections.values.forEach { it.close() }
         liveConnections.clear()
         gattConn?.close()

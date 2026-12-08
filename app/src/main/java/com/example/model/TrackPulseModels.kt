@@ -13,6 +13,79 @@ object TrackPulseConstants {
     const val SYNC_START_DATE = "03.12.2026"
     const val HRV_DURATION_SEC = 120
     const val MAX_ACTIVE_ATHLETES = 10
+    const val MAX_RECENT_INTERVAL_PROGRAMS = 20
+    val DEFAULT_TARGET_COLUMNS = listOf("", "", "")
+
+    val DEFAULT_INTERVAL_PROGRAMS: List<SavedIntervalProgram> = listOf(
+        SavedIntervalProgram(
+            id = "preset_5x1000",
+            name = "5×1000m",
+            distanceUnit = IntervalUnit.M,
+            trabPauseUnit = IntervalUnit.M,
+            targetColumns = DEFAULT_TARGET_COLUMNS,
+            steps = (1..5).map { idx ->
+                IntervalStep(
+                    id = "def_5x1000_$idx",
+                    distanceM = "1000",
+                    trabPauseM = "400",
+                    targetPace = if (idx == 1) "3:50" else "",
+                    targetValues = listOf(if (idx == 1) "3:50" else "", "", ""),
+                    distanceUnit = IntervalUnit.M,
+                    trabPauseUnit = IntervalUnit.M
+                )
+            }
+        ),
+        SavedIntervalProgram(
+            id = "preset_pyramid_400_800",
+            name = "Pyramide 400–800",
+            distanceUnit = IntervalUnit.M,
+            trabPauseUnit = IntervalUnit.M,
+            targetColumns = DEFAULT_TARGET_COLUMNS,
+            steps = listOf(
+                IntervalStep("def_pyr_1", "400", "200", "80s", listOf("80s", "", ""), IntervalUnit.M, IntervalUnit.M),
+                IntervalStep("def_pyr_2", "600", "200", "", listOf("", "", ""), IntervalUnit.M, IntervalUnit.M),
+                IntervalStep("def_pyr_3", "800", "400", "2:50", listOf("2:50", "", ""), IntervalUnit.M, IntervalUnit.M),
+                IntervalStep("def_pyr_4", "600", "200", "", listOf("", "", ""), IntervalUnit.M, IntervalUnit.M),
+                IntervalStep("def_pyr_5", "400", "200", "", listOf("", "", ""), IntervalUnit.M, IntervalUnit.M)
+            )
+        ),
+        SavedIntervalProgram(
+            id = "preset_4x400",
+            name = "4×400m",
+            distanceUnit = IntervalUnit.M,
+            trabPauseUnit = IntervalUnit.M,
+            targetColumns = DEFAULT_TARGET_COLUMNS,
+            steps = (1..4).map { idx ->
+                IntervalStep(
+                    id = "def_4x400_$idx",
+                    distanceM = "400",
+                    trabPauseM = "200",
+                    targetPace = if (idx == 1) "75s" else "",
+                    targetValues = listOf(if (idx == 1) "75s" else "", "", ""),
+                    distanceUnit = IntervalUnit.M,
+                    trabPauseUnit = IntervalUnit.M
+                )
+            }
+        ),
+        SavedIntervalProgram(
+            id = "preset_6x90s",
+            name = "6×90sec",
+            distanceUnit = IntervalUnit.SEC,
+            trabPauseUnit = IntervalUnit.SEC,
+            targetColumns = DEFAULT_TARGET_COLUMNS,
+            steps = (1..6).map { idx ->
+                IntervalStep(
+                    id = "def_6x90s_$idx",
+                    distanceM = "90",
+                    trabPauseM = "60",
+                    targetPace = if (idx == 1) "400m" else "",
+                    targetValues = listOf(if (idx == 1) "400m" else "", "", ""),
+                    distanceUnit = IntervalUnit.SEC,
+                    trabPauseUnit = IntervalUnit.SEC
+                )
+            }
+        )
+    )
 
     const val UUID_HR_SERVICE = "0000180d-0000-1000-8000-00805f9b34fb"
     const val UUID_HR_CHAR = "00002a37-0000-1000-8000-00805f9b34fb"
@@ -118,16 +191,78 @@ data class PersistedAppState(
     val lastProfilesSyncAt: String = "",
     val lastHistorySyncAt: String = "",
     val deviceInfo: Map<String, DeviceInfoRecord> = emptyMap(),
-    val knownBleDevices: List<KnownBleDevice> = emptyList()
+    val knownBleDevices: List<KnownBleDevice> = emptyList(),
+    val selectedBleSensorName: String = "",
+    val selectedBleSensorAddress: String = "",
+    val recentIntervalPrograms: List<SavedIntervalProgram> = TrackPulseConstants.DEFAULT_INTERVAL_PROGRAMS
 )
 
 enum class AppTab { LIVE, HISTORY, PROFILES }
 
 enum class StartMode(val label: String) {
     MASS("Massenstart"),
-    INDIVIDUAL("Einzelstart"),
-    STAGGERED("Auto-Versatz")
+    INDIVIDUAL("Einzelstart")
 }
+
+@Serializable
+enum class IntervalUnit(val label: String) {
+    M("m"),
+    SEC("sec")
+}
+
+@Serializable
+data class IntervalStep(
+    val id: String,
+    val distanceM: String = "400",
+    val trabPauseM: String = "200",
+    val targetPace: String = "",
+    val targetValues: List<String> = emptyList(),
+    val distanceUnit: IntervalUnit = IntervalUnit.M,
+    val trabPauseUnit: IntervalUnit = IntervalUnit.M
+) {
+    fun normalizedTargets(columnCount: Int): List<String> {
+        val count = columnCount.coerceAtLeast(1)
+        val base = if (targetValues.isNotEmpty()) {
+            targetValues
+        } else if (targetPace.isNotBlank()) {
+            listOf(targetPace)
+        } else {
+            emptyList()
+        }
+        return List(count) { idx -> base.getOrElse(idx) { "" } }
+    }
+}
+
+@Serializable
+data class SavedIntervalProgram(
+    val id: String,
+    val name: String,
+    val steps: List<IntervalStep>,
+    val distanceUnit: IntervalUnit = IntervalUnit.M,
+    val trabPauseUnit: IntervalUnit = IntervalUnit.M,
+    val targetColumns: List<String> = TrackPulseConstants.DEFAULT_TARGET_COLUMNS,
+    val savedAt: String = ""
+)
+
+enum class IntervalPreset(val label: String) {
+    FIVE_X_1000("5×1000m"),
+    PYRAMID_400_800("Pyramide 400–800"),
+    FOUR_X_400("4×400m")
+}
+
+data class StopwatchRunnerState(
+    val running: Boolean = false,
+    val runStartElapsedRealtimeMs: Long = 0L,
+    val elapsedMs: Long = 0L,
+    val splits: List<Long> = emptyList(),
+    val lastSplitBpm: Int? = null
+)
+
+data class CustomDistanceSlot(
+    val id: String,
+    val label: String,
+    val distanceText: String = "400"
+)
 
 enum class HrZone(val label: String) {
     Z1("Z1"), Z2("Z2"), Z3("Z3"), Z4("Z4"), Z5("Z5")
@@ -156,8 +291,32 @@ data class StopwatchState(
     val elapsedMs: Long = 0L,
     val statusText: String = "BEREIT",
     val startMode: StartMode = StartMode.MASS,
-    val totalDistance: Int = 400
-)
+    val totalDistance: Int = 400,
+    val selectedAthleteKey: String? = null,
+    val runnerStates: Map<String, StopwatchRunnerState> = emptyMap(),
+    val individualDistances: Map<String, String> = emptyMap(),
+    val extraDistanceSlots: List<CustomDistanceSlot> = emptyList(),
+    val distanceUnit: IntervalUnit = IntervalUnit.M,
+    val trabPauseUnit: IntervalUnit = IntervalUnit.M,
+    val activeProgramId: String? = "preset_5x1000",
+    val targetColumns: List<String> = TrackPulseConstants.DEFAULT_TARGET_COLUMNS,
+    val intervalSteps: List<IntervalStep> = listOf(
+        IntervalStep(id = "step_1", distanceM = "1000", trabPauseM = "400", targetPace = "3:50", targetValues = listOf("3:50", "", "")),
+        IntervalStep(id = "step_2", distanceM = "1000", trabPauseM = "400", targetPace = "", targetValues = listOf("", "", "")),
+        IntervalStep(id = "step_3", distanceM = "1000", trabPauseM = "400", targetPace = "", targetValues = listOf("", "", ""))
+    )
+) {
+    val totalIntervalDistanceM: Int
+        get() = intervalSteps.sumOf {
+            if (it.distanceUnit == IntervalUnit.M) it.distanceM.toIntOrNull() ?: 0 else 0
+        }
+
+    val totalIntervalRunValue: Int
+        get() = intervalSteps.sumOf { it.distanceM.toIntOrNull() ?: 0 }
+
+    val totalTrabPauseValue: Int
+        get() = intervalSteps.sumOf { it.trabPauseM.toIntOrNull() ?: 0 }
+}
 
 data class HrvMeasurementResult(
     val sensor: String,
@@ -210,10 +369,11 @@ enum class BleScanPurpose { LIVE_CONNECT, GATT_DIAGNOSTIC }
 
 data class GattModalState(
     val isOpen: Boolean = false,
+    val isAutoConnecting: Boolean = false,
     val extraServiceUuid: String = "",
     val connectedDeviceName: String? = null,
     val connectedDeviceAddress: String? = null,
-    val statusText: String = "Bereit. Starte einen Sensor-Scan oder die Demo-Diagnose.",
+    val statusText: String = "Bereit – verbindet automatisch mit dem auf der Eingangsseite gewählten BLE-Sensor.",
     val reportText: String = "",
     val logLines: List<String> = emptyList(),
     val filter0x15: Boolean = true,

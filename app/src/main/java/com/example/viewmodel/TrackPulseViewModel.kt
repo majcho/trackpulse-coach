@@ -12,16 +12,22 @@ import com.example.model.ActiveAthlete
 import com.example.model.AppTab
 import com.example.model.AthleteProfile
 import com.example.model.BleScanPurpose
+import com.example.model.CustomDistanceSlot
 import com.example.model.DeviceInfoRecord
 import com.example.model.ExportFeedback
 import com.example.model.HistorySession
 import com.example.model.HrvSummary
+import com.example.model.IntervalPreset
+import com.example.model.IntervalStep
+import com.example.model.IntervalUnit
 import com.example.model.KnownBleDevice
 import com.example.model.PastedLogAnalysis
 import com.example.model.PersistedAppState
 import com.example.model.RrSensorData
+import com.example.model.SavedIntervalProgram
 import com.example.model.ScannedBleDevice
 import com.example.model.StartMode
+import com.example.model.StopwatchRunnerState
 import com.example.model.TrackPulseConstants
 import com.example.network.GoogleSheetsClient
 import com.example.network.RawArchivePayload
@@ -62,7 +68,6 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
     private var demoJob: Job? = null
     private var hrvJob: Job? = null
     private var profileAutoSyncJob: Job? = null
-    private val staggeredJobs = mutableListOf<Job>()
 
     private val rrStore = ConcurrentHashMap<String, RrSensorData>()
     private var hrvStartMs: Long = 0L
@@ -77,6 +82,7 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
     @Volatile
     private var batchAbortFlag = false
     private var pendingGattAction: (() -> Unit)? = null
+    private var gattAutoConnectJob: Job? = null
 
     init {
         val rawLoaded = storage.loadState()
@@ -100,9 +106,39 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
             loaded.lastProfilesSyncAt.isNotBlank() -> "Zuletzt mit Drive abgeglichen: ${loaded.lastProfilesSyncAt}"
             else -> ""
         }
+        val initialSensor = loaded.selectedBleSensorName.trim()
+            .ifEmpty { loaded.knownBleDevices.lastOrNull()?.name.orEmpty() }
+            .ifEmpty { TrackPulseConstants.KNOWN_SENSORS.first() }
+        val firstProg = loaded.recentIntervalPrograms.firstOrNull()
         _uiState.update {
+            val initSw = if (firstProg != null) {
+                val cols = firstProg.targetColumns.takeIf { c -> c.isNotEmpty() } ?: TrackPulseConstants.DEFAULT_TARGET_COLUMNS
+                val normSteps = firstProg.steps.map { s ->
+                    val vals = s.normalizedTargets(cols.size)
+                    s.copy(
+                        targetPace = vals.firstOrNull().orEmpty(),
+                        targetValues = vals,
+                        distanceUnit = firstProg.distanceUnit,
+                        trabPauseUnit = firstProg.trabPauseUnit
+                    )
+                }
+                val totalM = normSteps.sumOf { s ->
+                    if (s.distanceUnit == IntervalUnit.M) s.distanceM.toIntOrNull() ?: 0 else 0
+                }
+                it.stopwatch.copy(
+                    distanceUnit = firstProg.distanceUnit,
+                    trabPauseUnit = firstProg.trabPauseUnit,
+                    activeProgramId = firstProg.id,
+                    targetColumns = cols,
+                    intervalSteps = normSteps,
+                    totalDistance = if (totalM > 0) totalM else it.stopwatch.totalDistance
+                )
+            } else it.stopwatch
             it.copy(
                 persisted = loaded,
+                stopwatch = initSw,
+                sheetsSyncSelectedSensor = initialSensor,
+                logPasteSelectedSensor = initialSensor,
                 profileSyncStatus = initialStatus,
                 profileSyncMessage = initialMsg
             )
@@ -153,7 +189,7 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     /* =========================================================================
-       400M STOPWATCH & LIVE ATHLETES
+       400M STOPWATCH, INTERVAL PROGRAM & LIVE ATHLETES
     ========================================================================= */
 
     fun updateSessionTitle(title: String) {
@@ -174,14 +210,453 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun setIndividualDistance(athleteKey: String, rawText: String) {
+        val cleaned = rawText.filter { it.isDigit() }.take(5)
+        _uiState.update { st ->
+            st.copy(
+                stopwatch = st.stopwatch.copy(
+                    individualDistances = st.stopwatch.individualDistances + (athleteKey to cleaned)
+                )
+            )
+        }
+    }
+
+    fun addExtraDistanceSlot() {
+        _uiState.update { st ->
+            val nextIdx = st.stopwatch.extraDistanceSlots.size + 1
+            val slot = CustomDistanceSlot(
+                id = "slot_${System.currentTimeMillis()}_$nextIdx",
+                label = "Distanz $nextIdx",
+                distanceText = "400"
+            )
+            st.copy(
+                stopwatch = st.stopwatch.copy(
+                    extraDistanceSlots = st.stopwatch.extraDistanceSlots + slot
+                )
+            )
+        }
+    }
+
+    fun updateExtraDistanceSlot(slotId: String, label: String, distanceText: String) {
+        val digits = distanceText.filter { it.isDigit() }.take(5)
+        _uiState.update { st ->
+            st.copy(
+                stopwatch = st.stopwatch.copy(
+                    extraDistanceSlots = st.stopwatch.extraDistanceSlots.map { slot ->
+                        if (slot.id == slotId) slot.copy(label = label, distanceText = digits) else slot
+                    }
+                )
+            )
+        }
+    }
+
+    fun removeExtraDistanceSlot(slotId: String) {
+        _uiState.update { st ->
+            st.copy(
+                stopwatch = st.stopwatch.copy(
+                    extraDistanceSlots = st.stopwatch.extraDistanceSlots.filterNot { it.id == slotId }
+                )
+            )
+        }
+    }
+
+    fun setIntervalDistanceUnit(unit: IntervalUnit) {
+        _uiState.update { st ->
+            val updated = st.stopwatch.intervalSteps.map { it.copy(distanceUnit = unit) }
+            val totalM = if (unit == IntervalUnit.M) updated.sumOf { it.distanceM.toIntOrNull() ?: 0 } else 0
+            st.copy(
+                stopwatch = st.stopwatch.copy(
+                    distanceUnit = unit,
+                    activeProgramId = null,
+                    intervalSteps = updated,
+                    totalDistance = if (totalM > 0) totalM else st.stopwatch.totalDistance
+                )
+            )
+        }
+    }
+
+    fun setIntervalTrabPauseUnit(unit: IntervalUnit) {
+        _uiState.update { st ->
+            val updated = st.stopwatch.intervalSteps.map { it.copy(trabPauseUnit = unit) }
+            st.copy(
+                stopwatch = st.stopwatch.copy(
+                    trabPauseUnit = unit,
+                    activeProgramId = null,
+                    intervalSteps = updated
+                )
+            )
+        }
+    }
+
+    fun selectSavedIntervalProgram(program: SavedIntervalProgram) {
+        val ts = System.currentTimeMillis()
+        val cols = program.targetColumns.takeIf { it.isNotEmpty() } ?: TrackPulseConstants.DEFAULT_TARGET_COLUMNS
+        val copiedSteps = program.steps.mapIndexed { idx, s ->
+            val vals = s.normalizedTargets(cols.size)
+            s.copy(
+                id = "step_${ts}_$idx",
+                targetPace = vals.firstOrNull().orEmpty(),
+                targetValues = vals,
+                distanceUnit = program.distanceUnit,
+                trabPauseUnit = program.trabPauseUnit
+            )
+        }
+        val totalM = if (program.distanceUnit == IntervalUnit.M) {
+            copiedSteps.sumOf { it.distanceM.toIntOrNull() ?: 0 }
+        } else 0
+        _uiState.update { st ->
+            st.copy(
+                stopwatch = st.stopwatch.copy(
+                    distanceUnit = program.distanceUnit,
+                    trabPauseUnit = program.trabPauseUnit,
+                    activeProgramId = program.id,
+                    targetColumns = cols,
+                    intervalSteps = copiedSteps,
+                    totalDistance = if (totalM > 0) totalM else st.stopwatch.totalDistance
+                )
+            )
+        }
+        showToast("Programm geladen: ${program.name}")
+    }
+
+    private fun programSignature(
+        steps: List<IntervalStep>,
+        distUnit: IntervalUnit,
+        tpUnit: IntervalUnit,
+        targetColumns: List<String>
+    ): String {
+        val colPart = targetColumns.joinToString(",") { it.trim() }
+        val parts = steps.joinToString(";") { s ->
+            val vals = s.normalizedTargets(targetColumns.size).joinToString(",") { it.trim() }
+            "${s.distanceM.trim()}|${s.trabPauseM.trim()}|$vals"
+        }
+        return "${distUnit.name}:${tpUnit.name}:$colPart:$parts"
+    }
+
+    fun saveCurrentIntervalProgramToRecent(showFeedback: Boolean = true) {
+        val st = _uiState.value
+        val sw = st.stopwatch
+        val valid = sw.intervalSteps.filter { (it.distanceM.toIntOrNull() ?: 0) > 0 }
+        if (valid.isEmpty()) {
+            if (showFeedback) showToast("Bitte mindestens ein gültiges Intervall angeben.")
+            return
+        }
+        val name = st.sessionTitleInput.trim().ifEmpty {
+            buildShortProgramName(sw.intervalSteps, sw.distanceUnit, sw.trabPauseUnit)
+        }
+        val cols = sw.targetColumns.takeIf { it.isNotEmpty() } ?: TrackPulseConstants.DEFAULT_TARGET_COLUMNS
+        val now = Date()
+        val savedAt = "${TrackPulseMath.formatDateDE(now)} ${TrackPulseMath.formatTimeDE(now)}"
+        val newSig = programSignature(sw.intervalSteps, sw.distanceUnit, sw.trabPauseUnit, cols)
+        val newId = "prog_${System.currentTimeMillis()}"
+        val savedProg = SavedIntervalProgram(
+            id = newId,
+            name = name,
+            steps = sw.intervalSteps.mapIndexed { idx, s ->
+                val vals = s.normalizedTargets(cols.size)
+                s.copy(
+                    id = "s_${idx + 1}",
+                    targetPace = vals.firstOrNull().orEmpty(),
+                    targetValues = vals,
+                    distanceUnit = sw.distanceUnit,
+                    trabPauseUnit = sw.trabPauseUnit
+                )
+            },
+            distanceUnit = sw.distanceUnit,
+            trabPauseUnit = sw.trabPauseUnit,
+            targetColumns = cols,
+            savedAt = savedAt
+        )
+        updatePersisted { p ->
+            val filtered = p.recentIntervalPrograms.filterNot { existing ->
+                val existingCols = existing.targetColumns.takeIf { it.isNotEmpty() } ?: TrackPulseConstants.DEFAULT_TARGET_COLUMNS
+                programSignature(existing.steps, existing.distanceUnit, existing.trabPauseUnit, existingCols) == newSig
+            }
+            val nextList = (listOf(savedProg) + filtered).take(TrackPulseConstants.MAX_RECENT_INTERVAL_PROGRAMS)
+            p.copy(recentIntervalPrograms = nextList)
+        }
+        _uiState.update {
+            it.copy(stopwatch = it.stopwatch.copy(activeProgramId = newId))
+        }
+        if (showFeedback) {
+            showToast("⭐ Intervallprogramm „$name“ gemerkt (letzte 20)")
+        }
+    }
+
+    fun addIntervalTargetColumn() {
+        _uiState.update { st ->
+            val nextCols = st.stopwatch.targetColumns + ""
+            val updatedSteps = st.stopwatch.intervalSteps.map { step ->
+                val vals = step.normalizedTargets(st.stopwatch.targetColumns.size) + ""
+                step.copy(
+                    targetPace = vals.firstOrNull().orEmpty(),
+                    targetValues = vals
+                )
+            }
+            st.copy(
+                stopwatch = st.stopwatch.copy(
+                    activeProgramId = null,
+                    targetColumns = nextCols,
+                    intervalSteps = updatedSteps
+                )
+            )
+        }
+    }
+
+    fun removeIntervalTargetColumn(colIndex: Int) {
+        _uiState.update { st ->
+            val cols = st.stopwatch.targetColumns
+            if (cols.size <= 1 || colIndex !in cols.indices) return@update st
+            val nextCols = cols.filterIndexed { idx, _ -> idx != colIndex }
+            val updatedSteps = st.stopwatch.intervalSteps.map { step ->
+                val vals = step.normalizedTargets(cols.size).filterIndexed { idx, _ -> idx != colIndex }
+                step.copy(
+                    targetPace = vals.firstOrNull().orEmpty(),
+                    targetValues = vals
+                )
+            }
+            st.copy(
+                stopwatch = st.stopwatch.copy(
+                    activeProgramId = null,
+                    targetColumns = nextCols,
+                    intervalSteps = updatedSteps
+                )
+            )
+        }
+    }
+
+    fun updateIntervalTargetColumnName(colIndex: Int, name: String) {
+        val clean = name.take(20)
+        _uiState.update { st ->
+            val cols = st.stopwatch.targetColumns
+            if (colIndex !in cols.indices) return@update st
+            val nextCols = cols.mapIndexed { idx, old -> if (idx == colIndex) clean else old }
+            st.copy(
+                stopwatch = st.stopwatch.copy(
+                    activeProgramId = null,
+                    targetColumns = nextCols
+                )
+            )
+        }
+    }
+
+    fun addIntervalStep() {
+        _uiState.update { st ->
+            val prev = st.stopwatch.intervalSteps.lastOrNull()
+            val dUnit = st.stopwatch.distanceUnit
+            val tpUnit = st.stopwatch.trabPauseUnit
+            val colCount = st.stopwatch.targetColumns.size.coerceAtLeast(1)
+            val defaultRun = if (dUnit == IntervalUnit.SEC) "90" else "400"
+            val defaultTp = if (tpUnit == IntervalUnit.SEC) "60" else "200"
+            val nextStep = IntervalStep(
+                id = "step_${System.currentTimeMillis()}_${st.stopwatch.intervalSteps.size + 1}",
+                distanceM = prev?.distanceM?.ifBlank { defaultRun } ?: defaultRun,
+                trabPauseM = prev?.trabPauseM ?: defaultTp,
+                targetPace = "",
+                targetValues = List(colCount) { "" },
+                distanceUnit = dUnit,
+                trabPauseUnit = tpUnit
+            )
+            val updated = st.stopwatch.intervalSteps + nextStep
+            val totalM = if (dUnit == IntervalUnit.M) updated.sumOf { it.distanceM.toIntOrNull() ?: 0 } else 0
+            st.copy(
+                stopwatch = st.stopwatch.copy(
+                    activeProgramId = null,
+                    intervalSteps = updated,
+                    totalDistance = if (totalM > 0) totalM else st.stopwatch.totalDistance
+                )
+            )
+        }
+    }
+
+    fun duplicateIntervalStep(stepId: String) {
+        _uiState.update { st ->
+            val list = st.stopwatch.intervalSteps.toMutableList()
+            val idx = list.indexOfFirst { it.id == stepId }
+            if (idx < 0) return@update st
+            val colCount = st.stopwatch.targetColumns.size.coerceAtLeast(1)
+            val src = list[idx]
+            val normVals = src.normalizedTargets(colCount)
+            val copy = src.copy(
+                id = "step_${System.currentTimeMillis()}_${list.size + 1}",
+                targetPace = normVals.firstOrNull().orEmpty(),
+                targetValues = normVals
+            )
+            list.add(idx + 1, copy)
+            val totalM = if (st.stopwatch.distanceUnit == IntervalUnit.M) list.sumOf { it.distanceM.toIntOrNull() ?: 0 } else 0
+            st.copy(
+                stopwatch = st.stopwatch.copy(
+                    activeProgramId = null,
+                    intervalSteps = list,
+                    totalDistance = if (totalM > 0) totalM else st.stopwatch.totalDistance
+                )
+            )
+        }
+    }
+
+    fun updateIntervalStep(stepId: String, distanceM: String, trabPauseM: String) {
+        val cleanDist = distanceM.filter { it.isDigit() }.take(5)
+        val cleanTp = trabPauseM.filter { it.isDigit() }.take(5)
+        _uiState.update { st ->
+            val updated = st.stopwatch.intervalSteps.map { step ->
+                if (step.id == stepId) {
+                    step.copy(
+                        distanceM = cleanDist,
+                        trabPauseM = cleanTp,
+                        distanceUnit = st.stopwatch.distanceUnit,
+                        trabPauseUnit = st.stopwatch.trabPauseUnit
+                    )
+                } else step
+            }
+            val totalM = if (st.stopwatch.distanceUnit == IntervalUnit.M) updated.sumOf { it.distanceM.toIntOrNull() ?: 0 } else 0
+            st.copy(
+                stopwatch = st.stopwatch.copy(
+                    activeProgramId = null,
+                    intervalSteps = updated,
+                    totalDistance = if (totalM > 0) totalM else st.stopwatch.totalDistance
+                )
+            )
+        }
+    }
+
+    fun updateIntervalStepTarget(stepId: String, colIndex: Int, value: String) {
+        val cleanVal = value.take(18)
+        _uiState.update { st ->
+            val colCount = st.stopwatch.targetColumns.size.coerceAtLeast(1)
+            if (colIndex !in 0 until colCount) return@update st
+            val updated = st.stopwatch.intervalSteps.map { step ->
+                if (step.id == stepId) {
+                    val vals = step.normalizedTargets(colCount).toMutableList()
+                    vals[colIndex] = cleanVal
+                    step.copy(
+                        targetPace = vals.firstOrNull().orEmpty(),
+                        targetValues = vals
+                    )
+                } else step
+            }
+            st.copy(
+                stopwatch = st.stopwatch.copy(
+                    activeProgramId = null,
+                    intervalSteps = updated
+                )
+            )
+        }
+    }
+
+    fun removeIntervalStep(stepId: String) {
+        _uiState.update { st ->
+            val dUnit = st.stopwatch.distanceUnit
+            val tpUnit = st.stopwatch.trabPauseUnit
+            val colCount = st.stopwatch.targetColumns.size.coerceAtLeast(1)
+            val updated = st.stopwatch.intervalSteps.filterNot { it.id == stepId }
+            val safeList = updated.ifEmpty {
+                listOf(
+                    IntervalStep(
+                        id = "step_${System.currentTimeMillis()}",
+                        distanceM = if (dUnit == IntervalUnit.SEC) "90" else "400",
+                        trabPauseM = if (tpUnit == IntervalUnit.SEC) "60" else "200",
+                        targetPace = "",
+                        targetValues = List(colCount) { "" },
+                        distanceUnit = dUnit,
+                        trabPauseUnit = tpUnit
+                    )
+                )
+            }
+            val totalM = if (dUnit == IntervalUnit.M) safeList.sumOf { it.distanceM.toIntOrNull() ?: 0 } else 0
+            st.copy(
+                stopwatch = st.stopwatch.copy(
+                    activeProgramId = null,
+                    intervalSteps = safeList,
+                    totalDistance = if (totalM > 0) totalM else st.stopwatch.totalDistance
+                )
+            )
+        }
+    }
+
+    fun applyIntervalPreset(preset: IntervalPreset) {
+        val ts = System.currentTimeMillis()
+        val colCount = _uiState.value.stopwatch.targetColumns.size.coerceAtLeast(1)
+        fun targetsWithFirst(first: String) = List(colCount) { idx -> if (idx == 0) first else "" }
+        val steps = when (preset) {
+            IntervalPreset.FIVE_X_1000 -> (1..5).map { idx ->
+                val v = if (idx == 1) "3:50" else ""
+                IntervalStep(
+                    id = "preset_${ts}_$idx",
+                    distanceM = "1000",
+                    trabPauseM = "400",
+                    targetPace = v,
+                    targetValues = targetsWithFirst(v),
+                    distanceUnit = IntervalUnit.M,
+                    trabPauseUnit = IntervalUnit.M
+                )
+            }
+            IntervalPreset.PYRAMID_400_800 -> listOf(
+                IntervalStep("preset_${ts}_1", "400", "200", "80s", targetsWithFirst("80s"), IntervalUnit.M, IntervalUnit.M),
+                IntervalStep("preset_${ts}_2", "600", "200", "", targetsWithFirst(""), IntervalUnit.M, IntervalUnit.M),
+                IntervalStep("preset_${ts}_3", "800", "400", "2:50", targetsWithFirst("2:50"), IntervalUnit.M, IntervalUnit.M),
+                IntervalStep("preset_${ts}_4", "600", "200", "", targetsWithFirst(""), IntervalUnit.M, IntervalUnit.M),
+                IntervalStep("preset_${ts}_5", "400", "200", "", targetsWithFirst(""), IntervalUnit.M, IntervalUnit.M)
+            )
+            IntervalPreset.FOUR_X_400 -> (1..4).map { idx ->
+                val v = if (idx == 1) "75s" else ""
+                IntervalStep(
+                    id = "preset_${ts}_$idx",
+                    distanceM = "400",
+                    trabPauseM = "200",
+                    targetPace = v,
+                    targetValues = targetsWithFirst(v),
+                    distanceUnit = IntervalUnit.M,
+                    trabPauseUnit = IntervalUnit.M
+                )
+            }
+        }
+        val totalM = steps.sumOf { it.distanceM.toIntOrNull() ?: 0 }
+        _uiState.update { st ->
+            st.copy(
+                stopwatch = st.stopwatch.copy(
+                    distanceUnit = IntervalUnit.M,
+                    trabPauseUnit = IntervalUnit.M,
+                    activeProgramId = null,
+                    intervalSteps = steps,
+                    totalDistance = if (totalM > 0) totalM else st.stopwatch.totalDistance
+                )
+            )
+        }
+        showToast("Vorlage geladen: ${preset.label}")
+    }
+
+    private fun ensureStopwatchTickerRunning() {
+        if (swTickJob?.isActive == true) return
+        swTickJob = viewModelScope.launch {
+            while (isActive && _uiState.value.stopwatch.running) {
+                val t = SystemClock.elapsedRealtime()
+                _uiState.update { st ->
+                    if (!st.stopwatch.running) st
+                    else {
+                        val nextRunners = st.stopwatch.runnerStates.mapValues { (_, rs) ->
+                            if (rs.running) rs.copy(elapsedMs = t - rs.runStartElapsedRealtimeMs) else rs
+                        }
+                        st.copy(
+                            stopwatch = st.stopwatch.copy(
+                                elapsedMs = t - st.stopwatch.startElapsedRealtimeMs,
+                                runnerStates = nextRunners
+                            ),
+                            activeAthletes = st.activeAthletes.map { a ->
+                                if (a.running) a.copy(elapsedMs = t - a.runStartElapsedRealtimeMs) else a
+                            }
+                        )
+                    }
+                }
+                delay(33L)
+            }
+        }
+    }
+
     fun swStart() {
         val cur = _uiState.value
         if (cur.stopwatch.running) return
         val now = SystemClock.elapsedRealtime()
         val startRef = now - cur.stopwatch.elapsedMs
-
-        staggeredJobs.forEach { it.cancel() }
-        staggeredJobs.clear()
 
         val updatedAthletes = cur.activeAthletes.map { a ->
             if (cur.stopwatch.startMode == StartMode.MASS) {
@@ -191,66 +666,47 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
 
+        val updatedRunners = cur.stopwatch.runnerStates.toMutableMap()
+        if (cur.stopwatch.startMode == StartMode.MASS) {
+            cur.stopwatchAthletes.forEach { item ->
+                val prev = updatedRunners[item.key] ?: StopwatchRunnerState()
+                updatedRunners[item.key] = prev.copy(
+                    running = true,
+                    runStartElapsedRealtimeMs = now - prev.elapsedMs
+                )
+            }
+        }
+
         _uiState.update {
             it.copy(
                 stopwatch = it.stopwatch.copy(
                     running = true,
                     startElapsedRealtimeMs = startRef,
-                    statusText = "LÄUFT"
+                    statusText = "LÄUFT",
+                    runnerStates = updatedRunners
                 ),
                 activeAthletes = updatedAthletes
             )
         }
 
-        if (cur.stopwatch.startMode == StartMode.STAGGERED) {
-            cur.activeAthletes.forEachIndexed { idx, athlete ->
-                val job = viewModelScope.launch {
-                    delay(idx * 3000L)
-                    if (_uiState.value.stopwatch.running) {
-                        val t = SystemClock.elapsedRealtime()
-                        _uiState.update { st ->
-                            st.copy(
-                                activeAthletes = st.activeAthletes.map { a ->
-                                    if (a.id == athlete.id) a.copy(running = true, runStartElapsedRealtimeMs = t) else a
-                                }
-                            )
-                        }
-                    }
-                }
-                staggeredJobs.add(job)
-            }
-        }
-
-        swTickJob?.cancel()
-        swTickJob = viewModelScope.launch {
-            while (isActive && _uiState.value.stopwatch.running) {
-                val t = SystemClock.elapsedRealtime()
-                _uiState.update { st ->
-                    if (!st.stopwatch.running) st
-                    else st.copy(
-                        stopwatch = st.stopwatch.copy(elapsedMs = t - st.stopwatch.startElapsedRealtimeMs),
-                        activeAthletes = st.activeAthletes.map { a ->
-                            if (a.running) a.copy(elapsedMs = t - a.runStartElapsedRealtimeMs) else a
-                        }
-                    )
-                }
-                delay(33L)
-            }
-        }
+        ensureStopwatchTickerRunning()
     }
 
     fun swStop() {
         if (!_uiState.value.stopwatch.running) return
         swTickJob?.cancel()
-        staggeredJobs.forEach { it.cancel() }
-        staggeredJobs.clear()
+        swTickJob = null
         val now = SystemClock.elapsedRealtime()
         _uiState.update { st ->
+            val nextRunners = st.stopwatch.runnerStates.mapValues { (_, rs) ->
+                if (rs.running) rs.copy(running = false, elapsedMs = now - rs.runStartElapsedRealtimeMs) else rs
+            }
             st.copy(
                 stopwatch = st.stopwatch.copy(
                     running = false,
                     elapsedMs = now - st.stopwatch.startElapsedRealtimeMs,
-                    statusText = "GESTOPPT"
+                    statusText = "GESTOPPT",
+                    runnerStates = nextRunners
                 ),
                 activeAthletes = st.activeAthletes.map { a ->
                     if (a.running) a.copy(running = false, elapsedMs = now - a.runStartElapsedRealtimeMs) else a
@@ -261,14 +717,15 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
 
     fun swReset() {
         swTickJob?.cancel()
-        staggeredJobs.forEach { it.cancel() }
-        staggeredJobs.clear()
+        swTickJob = null
         _uiState.update { st ->
             st.copy(
                 stopwatch = st.stopwatch.copy(
                     running = false,
                     elapsedMs = 0L,
-                    statusText = "BEREIT"
+                    statusText = "BEREIT",
+                    selectedAthleteKey = null,
+                    runnerStates = emptyMap()
                 ),
                 activeAthletes = st.activeAthletes.map { a ->
                     a.copy(
@@ -286,36 +743,171 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
     fun swSplitAll() {
         val now = SystemClock.elapsedRealtime()
         _uiState.update { st ->
+            val nextRunners = st.stopwatch.runnerStates.toMutableMap()
+            st.stopwatchAthletes.forEach { item ->
+                val rs = nextRunners[item.key] ?: StopwatchRunnerState()
+                val curMs = when {
+                    rs.running -> now - rs.runStartElapsedRealtimeMs
+                    st.stopwatch.running -> now - st.stopwatch.startElapsedRealtimeMs
+                    else -> if (rs.elapsedMs > 0L) rs.elapsedMs else st.stopwatch.elapsedMs
+                }
+                if (curMs > 0L) {
+                    nextRunners[item.key] = rs.copy(
+                        elapsedMs = curMs,
+                        splits = rs.splits + curMs,
+                        lastSplitBpm = item.liveBpm.takeIf { it > 0 } ?: rs.lastSplitBpm
+                    )
+                }
+            }
             st.copy(
+                stopwatch = st.stopwatch.copy(runnerStates = nextRunners),
                 activeAthletes = st.activeAthletes.map { a ->
                     val curMs = if (a.running) now - a.runStartElapsedRealtimeMs else st.stopwatch.elapsedMs
                     if (curMs > 0L) a.copy(splits = a.splits + curMs) else a
                 }
             )
         }
-        showToast("Split für alle aktiven Athleten erfasst")
+        showToast("Zwischenzeit für alle Athleten erfasst")
+    }
+
+    fun tapStopwatchAthlete(athleteKey: String) {
+        val now = SystemClock.elapsedRealtime()
+        var needStartGlobal = false
+
+        _uiState.update { st ->
+            val item = st.stopwatchAthletes.find { it.key == athleteKey }
+            val currentRs = st.stopwatch.runnerStates[athleteKey] ?: StopwatchRunnerState()
+            val liveBpm = item?.liveBpm?.takeIf { it > 0 }
+
+            val updatedRs: StopwatchRunnerState
+            var updatedActive = st.activeAthletes
+
+            if (st.stopwatch.startMode == StartMode.INDIVIDUAL) {
+                if (!currentRs.running) {
+                    if (!st.stopwatch.running) needStartGlobal = true
+                    updatedRs = currentRs.copy(
+                        running = true,
+                        runStartElapsedRealtimeMs = now - currentRs.elapsedMs,
+                        lastSplitBpm = liveBpm ?: currentRs.lastSplitBpm
+                    )
+                    if (item?.activeAthleteId != null) {
+                        updatedActive = st.activeAthletes.map { a ->
+                            if (a.id == item.activeAthleteId) {
+                                a.copy(running = true, runStartElapsedRealtimeMs = now - a.elapsedMs)
+                            } else a
+                        }
+                    }
+                } else {
+                    val splitMs = now - currentRs.runStartElapsedRealtimeMs
+                    updatedRs = currentRs.copy(
+                        elapsedMs = splitMs,
+                        splits = if (splitMs > 0L) currentRs.splits + splitMs else currentRs.splits,
+                        lastSplitBpm = liveBpm ?: currentRs.lastSplitBpm
+                    )
+                    if (item?.activeAthleteId != null && splitMs > 0L) {
+                        updatedActive = st.activeAthletes.map { a ->
+                            if (a.id == item.activeAthleteId) a.copy(splits = a.splits + splitMs) else a
+                        }
+                    }
+                }
+            } else {
+                // MASS mode: tap captures Zwischenzeit if clock is running or has elapsed time
+                val splitMs = if (st.stopwatch.running) {
+                    now - st.stopwatch.startElapsedRealtimeMs
+                } else {
+                    st.stopwatch.elapsedMs
+                }
+                updatedRs = if (splitMs > 0L) {
+                    currentRs.copy(
+                        elapsedMs = splitMs,
+                        splits = currentRs.splits + splitMs,
+                        lastSplitBpm = liveBpm ?: currentRs.lastSplitBpm
+                    )
+                } else {
+                    currentRs.copy(lastSplitBpm = liveBpm ?: currentRs.lastSplitBpm)
+                }
+                if (item?.activeAthleteId != null && splitMs > 0L) {
+                    updatedActive = st.activeAthletes.map { a ->
+                        if (a.id == item.activeAthleteId) a.copy(splits = a.splits + splitMs) else a
+                    }
+                }
+            }
+
+            st.copy(
+                stopwatch = st.stopwatch.copy(
+                    selectedAthleteKey = athleteKey,
+                    runnerStates = st.stopwatch.runnerStates + (athleteKey to updatedRs)
+                ),
+                activeAthletes = updatedActive
+            )
+        }
+
+        if (needStartGlobal) {
+            swStart()
+        }
+    }
+
+    fun stopSingleStopwatchAthlete(athleteKey: String) {
+        val now = SystemClock.elapsedRealtime()
+        _uiState.update { st ->
+            val item = st.stopwatchAthletes.find { it.key == athleteKey }
+            val rs = st.stopwatch.runnerStates[athleteKey] ?: return@update st
+            val finalMs = if (rs.running) now - rs.runStartElapsedRealtimeMs else rs.elapsedMs
+            val nextRs = rs.copy(running = false, elapsedMs = finalMs)
+            val nextActive = if (item?.activeAthleteId != null) {
+                st.activeAthletes.map { a ->
+                    if (a.id == item.activeAthleteId && a.running) {
+                        a.copy(running = false, elapsedMs = now - a.runStartElapsedRealtimeMs)
+                    } else a
+                }
+            } else st.activeAthletes
+            st.copy(
+                stopwatch = st.stopwatch.copy(
+                    runnerStates = st.stopwatch.runnerStates + (athleteKey to nextRs)
+                ),
+                activeAthletes = nextActive
+            )
+        }
     }
 
     fun toggleAthleteRun(id: String) {
         val now = SystemClock.elapsedRealtime()
         var shouldStartGlobal = false
         _uiState.update { st ->
-            st.copy(
-                activeAthletes = st.activeAthletes.map { a ->
-                    if (a.id != id) a
-                    else if (a.running) {
-                        a.copy(running = false, elapsedMs = now - a.runStartElapsedRealtimeMs)
-                    } else {
-                        if (!st.stopwatch.running) shouldStartGlobal = true
-                        a.copy(running = true, runStartElapsedRealtimeMs = now - a.elapsedMs)
+            val linkedItem = st.stopwatchAthletes.find { it.activeAthleteId == id }
+            val nextRunners = st.stopwatch.runnerStates.toMutableMap()
+            val nextAthletes = st.activeAthletes.map { a ->
+                if (a.id != id) a
+                else if (a.running) {
+                    val elapsed = now - a.runStartElapsedRealtimeMs
+                    if (linkedItem != null) {
+                        val prev = nextRunners[linkedItem.key] ?: StopwatchRunnerState()
+                        nextRunners[linkedItem.key] = prev.copy(running = false, elapsedMs = elapsed)
                     }
+                    a.copy(running = false, elapsedMs = elapsed)
+                } else {
+                    if (!st.stopwatch.running) shouldStartGlobal = true
+                    if (linkedItem != null) {
+                        val prev = nextRunners[linkedItem.key] ?: StopwatchRunnerState()
+                        nextRunners[linkedItem.key] = prev.copy(running = true, runStartElapsedRealtimeMs = now - a.elapsedMs)
+                    }
+                    a.copy(running = true, runStartElapsedRealtimeMs = now - a.elapsedMs)
                 }
+            }
+            st.copy(
+                stopwatch = st.stopwatch.copy(runnerStates = nextRunners),
+                activeAthletes = nextAthletes
             )
         }
         if (shouldStartGlobal) swStart()
     }
 
     fun splitSingleAthlete(id: String) {
+        val linkedItem = _uiState.value.stopwatchAthletes.find { it.activeAthleteId == id }
+        if (linkedItem != null) {
+            tapStopwatchAthlete(linkedItem.key)
+            return
+        }
         val now = SystemClock.elapsedRealtime()
         _uiState.update { st ->
             st.copy(
@@ -339,43 +931,140 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         syncHrvSensorSelection()
     }
 
+    private fun buildShortProgramName(
+        steps: List<IntervalStep>,
+        distUnit: IntervalUnit,
+        tpUnit: IntervalUnit
+    ): String {
+        val valid = steps.filter { (it.distanceM.toIntOrNull() ?: 0) > 0 }
+        if (valid.isEmpty()) return "Intervallprogramm"
+        val distinct = valid.map { it.distanceM }.distinct()
+        return if (distinct.size == 1 && valid.size > 1) {
+            "${valid.size}×${distinct.first()}${distUnit.label}"
+        } else {
+            val seq = valid.joinToString("-") { it.distanceM }
+            "${seq}${distUnit.label}"
+        }
+    }
+
+    private fun buildIntervalProgramSummary(
+        steps: List<IntervalStep>,
+        distUnit: IntervalUnit,
+        tpUnit: IntervalUnit,
+        targetColumns: List<String>
+    ): String {
+        val valid = steps.filter { (it.distanceM.toIntOrNull() ?: 0) > 0 }
+        if (valid.isEmpty()) return ""
+        val fallbackLabel = if (distUnit == IntervalUnit.SEC) "Streckenvorgabe" else "Zeitvorgabe"
+        val cols = targetColumns.takeIf { it.isNotEmpty() } ?: TrackPulseConstants.DEFAULT_TARGET_COLUMNS
+        return valid.mapIndexed { idx, s ->
+            val tpPart = s.trabPauseM.toIntOrNull()?.takeIf { it > 0 }?.let { " TP ${it}${tpUnit.label}" }.orEmpty()
+            val normTargets = s.normalizedTargets(cols.size)
+            val filledTargets = normTargets.mapIndexedNotNull { cIdx, v ->
+                val trimmed = v.trim()
+                if (trimmed.isEmpty()) null
+                else {
+                    val colName = cols.getOrNull(cIdx)?.trim().orEmpty().ifEmpty {
+                        if (cols.size == 1) fallbackLabel else "Gruppe ${cIdx + 1}"
+                    }
+                    "$colName: $trimmed"
+                }
+            }
+            val targetPart = if (filledTargets.isNotEmpty()) " (${filledTargets.joinToString(" | ")})" else ""
+            "${idx + 1}. ${s.distanceM}${distUnit.label}$tpPart$targetPart"
+        }.joinToString(" | ")
+    }
+
+    private fun buildDefaultTitleFromIntervals(
+        steps: List<IntervalStep>,
+        distUnit: IntervalUnit,
+        tpUnit: IntervalUnit,
+        fallbackDist: Int
+    ): String {
+        val valid = steps.filter { (it.distanceM.toIntOrNull() ?: 0) > 0 }
+        if (valid.isEmpty()) return "Bahntraining ${fallbackDist}m"
+        val distinctDists = valid.map { it.distanceM }.distinct()
+        return if (distinctDists.size == 1 && valid.size > 1) {
+            val tp = valid.first().trabPauseM.toIntOrNull()?.takeIf { it > 0 }?.let { " (TP ${it}${tpUnit.label})" }.orEmpty()
+            "${valid.size}×${distinctDists.first()}${distUnit.label}$tp"
+        } else {
+            val seq = valid.joinToString("-") { it.distanceM }
+            "Intervall ${seq}${distUnit.label}"
+        }
+    }
+
     fun saveStopwatchSession() {
         val st = _uiState.value
-        if (st.activeAthletes.isEmpty()) {
-            showToast("Keine aktiven Athleten zum Speichern vorhanden.")
-            return
+        val sw = st.stopwatch
+        val intervalSummary = buildIntervalProgramSummary(
+            sw.intervalSteps,
+            sw.distanceUnit,
+            sw.trabPauseUnit,
+            sw.targetColumns
+        )
+        val defaultDist = sw.totalIntervalDistanceM.takeIf { it > 0 } ?: if (sw.distanceUnit == IntervalUnit.M) sw.totalDistance else 0
+        val baseTitle = st.sessionTitleInput.trim().ifEmpty {
+            buildDefaultTitleFromIntervals(sw.intervalSteps, sw.distanceUnit, sw.trabPauseUnit, sw.totalDistance)
         }
-        val baseTitle = st.sessionTitleInput.trim().ifEmpty { "Bahntraining ${st.stopwatch.totalDistance}m" }
         val now = Date()
         val dateStr = TrackPulseMath.formatDateDE(now)
         val timeStr = TrackPulseMath.formatTimeDE(now)
         val rtNow = SystemClock.elapsedRealtime()
 
-        val newEntries = st.activeAthletes.map { a ->
-            val mapped = TrackPulseMath.getAthleteForSensor(st.persisted, a.sensorName)
-            val durMs = if (a.running) rtNow - a.runStartElapsedRealtimeMs else (if (a.elapsedMs > 0L) a.elapsedMs else st.stopwatch.elapsedMs)
-            val samples = a.hrSamples.toList()
+        // Always remember the used interval program in the last-20 slider
+        saveCurrentIntervalProgramToRecent(showFeedback = false)
+
+        val candidates = st.stopwatchAthletes.filter { item ->
+            val rs = sw.runnerStates[item.key]
+            item.isLiveConnected || (rs != null && (rs.elapsedMs > 0L || rs.splits.isNotEmpty()))
+        }
+        if (candidates.isEmpty()) {
+            showToast("Keine aktiven Athleten oder erfassten Zeiten zum Speichern vorhanden.")
+            return
+        }
+
+        val newEntries = candidates.map { item ->
+            val liveAthlete = st.activeAthletes.find { it.id == item.activeAthleteId }
+            val rs = sw.runnerStates[item.key]
+            val durMs = when {
+                rs?.running == true -> rtNow - rs.runStartElapsedRealtimeMs
+                (rs?.elapsedMs ?: 0L) > 0L -> rs!!.elapsedMs
+                liveAthlete?.running == true -> rtNow - liveAthlete.runStartElapsedRealtimeMs
+                (liveAthlete?.elapsedMs ?: 0L) > 0L -> liveAthlete!!.elapsedMs
+                else -> sw.elapsedMs
+            }
+            val samples = liveAthlete?.hrSamples.orEmpty()
             val avgHr = TrackPulseMath.avgInt(samples)
             val maxHr = samples.maxOrNull()
             val minHr = samples.minOrNull()
-            val noteParts = mutableListOf<String>()
-            if (mapped != null) noteParts.add("Athlet: ${mapped.name}")
-            val cadAvg = TrackPulseMath.avgInt(a.cadSamples)
-            val cadMax = a.cadSamples.maxOrNull()
-            if (cadAvg != null) noteParts.add("Ø Schrittfrequenz $cadAvg spm (Max ${cadMax ?: cadAvg})")
-            if (a.splits.isNotEmpty()) {
-                noteParts.add("Splits: ${a.splits.joinToString(", ") { TrackPulseMath.formatStopwatchMs(it) }}")
+            val splits = rs?.splits?.takeIf { it.isNotEmpty() } ?: liveAthlete?.splits.orEmpty()
+            val distM: Int? = if (sw.startMode == StartMode.INDIVIDUAL) {
+                sw.individualDistances[item.key]?.toIntOrNull()?.takeIf { it > 0 } ?: defaultDist.takeIf { it > 0 }
+            } else {
+                defaultDist.takeIf { it > 0 }
             }
+
+            val noteParts = mutableListOf<String>()
+            noteParts.add("Athlet: ${item.fullName}")
+            if (intervalSummary.isNotBlank()) noteParts.add("Programm: $intervalSummary")
+            val cadAvg = liveAthlete?.let { TrackPulseMath.avgInt(it.cadSamples) }
+            val cadMax = liveAthlete?.cadSamples?.maxOrNull()
+            if (cadAvg != null) noteParts.add("Ø Schrittfrequenz $cadAvg spm (Max ${cadMax ?: cadAvg})")
+            if (splits.isNotEmpty()) {
+                noteParts.add("Splits: ${splits.joinToString(", ") { TrackPulseMath.formatStopwatchMs(it) }}")
+            }
+
+            val sensorId = item.sensorName.ifBlank { TrackPulseConstants.KNOWN_SENSORS.first() }
             HistorySession(
                 id = "sw_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(5)}",
-                sensor = a.sensorName,
-                athleteName = mapped?.name ?: a.displayName,
+                sensor = sensorId,
+                athleteName = item.fullName,
                 date = dateStr,
                 time = timeStr,
-                source = if (a.isDemo) "Demo Stoppuhr" else "TrackPulse Stoppuhr",
+                source = "TrackPulse Stoppuhr",
                 title = baseTitle,
                 duration = TrackPulseMath.formatDurationSec(durMs / 1000.0),
-                distance = st.stopwatch.totalDistance,
+                distance = distM,
                 avgHr = avgHr,
                 maxHr = maxHr,
                 minHr = minHr,
@@ -459,9 +1148,35 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
        BLUETOOTH LE SCAN & CONNECTIONS
     ========================================================================= */
 
+    fun selectActiveBleSensor(sensorName: String, macAddress: String) {
+        val cleanName = sensorName.trim()
+        val cleanAddr = macAddress.trim()
+        if (cleanName.isEmpty()) return
+        val currentGattName = bleManager.gattDeviceName()
+        if (currentGattName != null && !currentGattName.equals(cleanName, ignoreCase = true)) {
+            bleManager.disconnectGattDiagnostic()
+        }
+        updatePersisted { p ->
+            val known = if (cleanAddr.isNotEmpty()) {
+                (p.knownBleDevices.filterNot { it.address == cleanAddr } + KnownBleDevice(cleanAddr, cleanName)).takeLast(12)
+            } else p.knownBleDevices
+            p.copy(
+                selectedBleSensorName = cleanName,
+                selectedBleSensorAddress = cleanAddr,
+                knownBleDevices = known
+            )
+        }
+        _uiState.update { st ->
+            st.copy(
+                logPasteSelectedSensor = cleanName,
+                sheetsSyncSelectedSensor = cleanName
+            )
+        }
+    }
+
     fun openBleScanner(purpose: BleScanPurpose) {
         if (!bleManager.isBluetoothSupported()) {
-            showToast("Bluetooth LE wird auf diesem Gerät nicht unterstützt (Demo-Modus verfügbar).")
+            showToast("Bluetooth LE wird auf diesem Gerät nicht unterstützt.")
             return
         }
         if (!bleManager.isBluetoothEnabled()) {
@@ -489,26 +1204,18 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun selectScannedBleDevice(device: ScannedBleDevice) {
-        val purpose = _uiState.value.bleScanPurpose
         closeBleScanner()
-        if (purpose == BleScanPurpose.LIVE_CONNECT) {
-            if (_uiState.value.activeAthletes.size >= TrackPulseConstants.MAX_ACTIVE_ATHLETES) {
-                showToast("Maximal 10 Athleten gleichzeitig unterstützt.")
-                return
-            }
-            if (_uiState.value.activeAthletes.any { it.macAddress == device.address && !it.isDemo }) {
-                showToast("${device.name} ist bereits verbunden.")
-                return
-            }
-            showToast("Verbinde mit ${device.name}…")
-            bleManager.connectLiveSensor(device.address, device.name)
-        } else {
-            _uiState.update {
-                it.copy(gatt = it.gatt.copy(statusText = "Verbinde mit ${device.name}…"))
-            }
-            appendCl831Log("Verbinde GATT-Diagnose mit ${device.name} (${device.address})…")
-            bleManager.connectGattDiagnostic(device.address, device.name)
+        selectActiveBleSensor(device.name, device.address)
+        if (_uiState.value.activeAthletes.size >= TrackPulseConstants.MAX_ACTIVE_ATHLETES) {
+            showToast("Maximal 10 Athleten gleichzeitig unterstützt.")
+            return
         }
+        if (_uiState.value.activeAthletes.any { it.macAddress == device.address && !it.isDemo }) {
+            showToast("${device.name} ist bereits verbunden und als Ziel-Sensor aktiv.")
+            return
+        }
+        showToast("Verbinde mit ${device.name}…")
+        bleManager.connectLiveSensor(device.address, device.name)
     }
 
     fun reconnectKnownSensors() {
@@ -518,9 +1225,11 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         }
         val known = _uiState.value.persisted.knownBleDevices
         if (known.isEmpty()) {
-            showToast("Keine gespeicherten BLE-Sensoren gefunden – bitte \"+ BLE-Sensor verbinden\" nutzen.")
+            showToast("Keine gespeicherten BLE-Sensoren gefunden – bitte \"+ BLE-Sensor\" nutzen.")
             return
         }
+        val target = _uiState.value.activeTargetBleDevice ?: known.last()
+        selectActiveBleSensor(target.name, target.address)
         var attempts = 0
         known.forEach { dev ->
             if (_uiState.value.activeAthletes.none { it.macAddress == dev.address }) {
@@ -674,11 +1383,34 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
     ========================================================================= */
 
     fun openGattModal() {
-        _uiState.update { it.copy(gatt = it.gatt.copy(isOpen = true)) }
+        val target = _uiState.value.activeTargetBleDevice
+        val statusMsg = when {
+            bleManager.isGattConnected() -> "Verbunden mit ${bleManager.gattDeviceName() ?: target?.name.orEmpty()} (Chileaf aae28f00 aktiv)."
+            target != null -> "Ziel-Sensor: ${target.name} – verbindet automatisch beim Auslesen."
+            else -> "Kein BLE-Sensor ausgewählt. Bitte zuerst auf der Eingangsseite („Live & Stoppuhr“) einen Sensor auswählen."
+        }
+        _uiState.update {
+            it.copy(
+                logPasteSelectedSensor = target?.name ?: it.logPasteSelectedSensor,
+                gatt = it.gatt.copy(
+                    isOpen = true,
+                    statusText = statusMsg
+                )
+            )
+        }
     }
 
     fun closeGattModal() {
-        _uiState.update { it.copy(gatt = it.gatt.copy(isOpen = false)) }
+        gattAutoConnectJob?.cancel()
+        gattAutoConnectJob = null
+        pendingGattAction = null
+        bleManager.stopTargetedSilentScan()
+        _uiState.update { it.copy(gatt = it.gatt.copy(isOpen = false, isAutoConnecting = false)) }
+    }
+
+    fun goToLiveForBleSelection() {
+        closeGattModal()
+        _uiState.update { it.copy(activeTab = AppTab.LIVE) }
     }
 
     fun goToHistoryFromModal() {
@@ -713,9 +1445,151 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun disconnectGattDevice() {
+        gattAutoConnectJob?.cancel()
+        gattAutoConnectJob = null
+        pendingGattAction = null
+        bleManager.stopTargetedSilentScan()
         bleManager.disconnectGattDiagnostic()
-        appendCl831Log("Verbindung manuell getrennt.")
-        showToast("Diagnose-Verbindung getrennt")
+        _uiState.update { it.copy(gatt = it.gatt.copy(isAutoConnecting = false)) }
+        appendCl831Log("Verbindung getrennt.")
+        showToast("CL831-Verbindung getrennt")
+    }
+
+    fun connectSelectedSensorToGatt() {
+        ensureGattConnectedToSelectedSensor {
+            val name = bleManager.gattDeviceName() ?: _uiState.value.activeTargetBleDevice?.name.orEmpty()
+            showToast("🟢 Verbunden mit $name")
+        }
+    }
+
+    private fun startSilentTargetedGattConnect(targetName: String, onReady: () -> Unit) {
+        pendingGattAction = onReady
+        _uiState.update {
+            it.copy(
+                gatt = it.gatt.copy(
+                    isAutoConnecting = true,
+                    statusText = "Suche gezielt nach $targetName…"
+                )
+            )
+        }
+        appendCl831Log("Starte stillen Einzel-Scan gezielt für $targetName…")
+        val started = bleManager.startTargetedSilentScan(
+            targetName = targetName,
+            durationMs = 10_000L,
+            onFound = { found ->
+                selectActiveBleSensor(found.name, found.address)
+                _uiState.update {
+                    it.copy(
+                        gatt = it.gatt.copy(
+                            isAutoConnecting = true,
+                            statusText = "Gefunden: ${found.name} – verbinde GATT…"
+                        )
+                    )
+                }
+                appendCl831Log("Ziel-Sensor $targetName gefunden (${found.address}) – verbinde GATT…")
+                bleManager.connectGattDiagnostic(found.address, found.name)
+            },
+            onTimeout = {
+                pendingGattAction = null
+                _uiState.update {
+                    it.copy(
+                        gatt = it.gatt.copy(
+                            isAutoConnecting = false,
+                            statusText = "Sensor $targetName nicht gefunden. Prüfe, ob er eingeschaltet & in Reichweite ist."
+                        )
+                    )
+                }
+                appendCl831Log("⚠️ Zeitüberschreitung: $targetName wurde nicht gefunden.")
+                showToast("⚠️ $targetName nicht gefunden – bitte prüfen, ob der Sensor eingeschaltet ist.")
+            }
+        )
+        if (!started) {
+            pendingGattAction = null
+            _uiState.update {
+                it.copy(
+                    gatt = it.gatt.copy(
+                        isAutoConnecting = false,
+                        statusText = "Gezielter BLE-Scan konnte nicht gestartet werden."
+                    )
+                )
+            }
+            showToast("BLE-Scan konnte nicht gestartet werden.")
+        }
+    }
+
+    private fun ensureGattConnectedToSelectedSensor(onReady: () -> Unit) {
+        if (!bleManager.isBluetoothSupported()) {
+            showToast("Bluetooth LE wird auf diesem Gerät nicht unterstützt.")
+            return
+        }
+        if (!bleManager.isBluetoothEnabled()) {
+            showToast("Bitte Bluetooth in den Systemeinstellungen aktivieren.")
+            return
+        }
+        val target = _uiState.value.activeTargetBleDevice
+        if (target == null) {
+            _uiState.update {
+                it.copy(
+                    gatt = it.gatt.copy(
+                        isAutoConnecting = false,
+                        statusText = "Kein BLE-Sensor ausgewählt. Bitte zuerst auf der Eingangsseite („Live & Stoppuhr“) einen Sensor auswählen."
+                    )
+                )
+            }
+            showToast("Bitte zuerst auf der Eingangsseite einen BLE-Sensor auswählen.")
+            return
+        }
+
+        val currentName = bleManager.gattDeviceName()
+        val currentAddr = bleManager.gattDeviceAddress()
+        val sameConnected = bleManager.isGattConnected() && (
+            (target.address.isNotBlank() && currentAddr.equals(target.address, ignoreCase = true)) ||
+                (currentName != null && currentName.equals(target.name, ignoreCase = true))
+            )
+        if (sameConnected) {
+            onReady()
+            return
+        }
+
+        if (bleManager.isGattConnected()) {
+            bleManager.disconnectGattDiagnostic()
+        }
+
+        gattAutoConnectJob?.cancel()
+        bleManager.stopTargetedSilentScan()
+
+        if (target.address.isNotBlank()) {
+            // Fall A: Direct auto-connect via known MAC address (no scan dialog)
+            pendingGattAction = onReady
+            _uiState.update {
+                it.copy(
+                    gatt = it.gatt.copy(
+                        isAutoConnecting = true,
+                        statusText = "Verbinde automatisch mit ${target.name}…"
+                    )
+                )
+            }
+            gattAutoConnectJob = viewModelScope.launch {
+                if (bleManager.isLiveSensorConnected(target.address)) {
+                    appendCl831Log("Live-Verbindung zu ${target.name} für CL831-Speicherabruf freigegeben…")
+                    bleManager.disconnectLiveSensor(target.address)
+                    delay(450L)
+                }
+                appendCl831Log("Verbinde automatisch GATT mit ${target.name} (${target.address})…")
+                bleManager.connectGattDiagnostic(target.address, target.name)
+
+                // Watchdog: if direct MAC connect doesn't succeed in 8s, silently scan only for target.name
+                delay(8_000L)
+                if (!bleManager.isGattConnected() && pendingGattAction != null) {
+                    appendCl831Log("Direktverbindung dauert länger – suche still nach ${target.name}…")
+                    bleManager.disconnectGattDiagnostic()
+                    startSilentTargetedGattConnect(target.name, onReady)
+                }
+            }
+        } else {
+            // Fall B: Only sensor name known -> silent targeted single-device scan
+            startSilentTargetedGattConnect(target.name, onReady)
+        }
     }
 
     fun showDemoGattReport() {
@@ -781,13 +1655,10 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun runCl831MemoryQuery() {
-        if (!bleManager.isGattConnected()) {
-            pendingGattAction = { runCl831MemoryQuery() }
-            openBleScanner(BleScanPurpose.GATT_DIAGNOSTIC)
-            return
-        }
-        viewModelScope.launch {
-            runCl831MemoryQuerySuspend()
+        ensureGattConnectedToSelectedSensor {
+            viewModelScope.launch {
+                runCl831MemoryQuerySuspend()
+            }
         }
     }
 
@@ -807,21 +1678,18 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun setCl831UtcTime() {
-        if (!bleManager.isGattConnected()) {
-            pendingGattAction = { setCl831UtcTime() }
-            openBleScanner(BleScanPurpose.GATT_DIAGNOSTIC)
-            return
-        }
-        viewModelScope.launch {
-            val utcSec = System.currentTimeMillis() / 1000L
-            val payload = byteArrayOf(
-                ((utcSec ushr 24) and 0xFF).toByte(),
-                ((utcSec ushr 16) and 0xFF).toByte(),
-                ((utcSec ushr 8) and 0xFF).toByte(),
-                (utcSec and 0xFF).toByte()
-            )
-            bleManager.writeChileafFrame("UTC-Zeit 0x08 ($utcSec)", TrackPulseMath.chileafBuildFrame(0x08, payload))
-            showToast("🕒 Aktuelle UTC-Uhrzeit an CL831 gesendet!")
+        ensureGattConnectedToSelectedSensor {
+            viewModelScope.launch {
+                val utcSec = System.currentTimeMillis() / 1000L
+                val payload = byteArrayOf(
+                    ((utcSec ushr 24) and 0xFF).toByte(),
+                    ((utcSec ushr 16) and 0xFF).toByte(),
+                    ((utcSec ushr 8) and 0xFF).toByte(),
+                    (utcSec and 0xFF).toByte()
+                )
+                bleManager.writeChileafFrame("UTC-Zeit 0x08 ($utcSec)", TrackPulseMath.chileafBuildFrame(0x08, payload))
+                showToast("🕒 Aktuelle UTC-Uhrzeit an CL831 gesendet!")
+            }
         }
     }
 
@@ -886,30 +1754,30 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun fetchSingleCl831Session(tsSec: Long) {
-        if (!bleManager.isGattConnected()) {
-            openBleScanner(BleScanPurpose.GATT_DIAGNOSTIC)
-            return
-        }
-        viewModelScope.launch {
-            val sensorName = bleManager.gattDeviceName() ?: TrackPulseConstants.KNOWN_SENSORS.first()
-            val samples = request0x22Samples(tsSec)
-            if (samples.isEmpty()) {
-                appendCl831Log("⚠️ Leerer Puffer (0 Puls-Bytes) für TS $tsSec")
-                showToast("⚠️ Leerer Puffer (0 Puls-Bytes) für diese Einheit.")
-            } else {
-                val avgHr = TrackPulseMath.avgInt(samples)
-                val check = if (_uiState.value.qualityFilterEnabled) {
-                    TrackPulseMath.checkSessionQualityFilter(samplesCount = samples.size, avgHr = avgHr)
+        ensureGattConnectedToSelectedSensor {
+            viewModelScope.launch {
+                val sensorName = bleManager.gattDeviceName()
+                    ?: _uiState.value.activeTargetBleDevice?.name
+                    ?: TrackPulseConstants.KNOWN_SENSORS.first()
+                val samples = request0x22Samples(tsSec)
+                if (samples.isEmpty()) {
+                    appendCl831Log("⚠️ Leerer Puffer (0 Puls-Bytes) für TS $tsSec")
+                    showToast("⚠️ Leerer Puffer (0 Puls-Bytes) für diese Einheit.")
                 } else {
-                    TrackPulseMath.QualityFilterResult(ok = true)
-                }
-                if (!check.ok) {
-                    appendCl831Log("⏭ Übersprungen (Filter: ${check.detail}) für TS $tsSec")
-                    showToast("⏭ Übersprungen: ${check.detail}")
-                } else {
-                    saveCl831SessionToHistory(sensorName, tsSec, samples, "CL831 Speicher (0x22)")
-                    appendCl831Log("✅ Importiert: ${samples.size} Puls-Bytes (Ø ${avgHr ?: "–"} BPM) für TS $tsSec")
-                    showToast("✅ Einheit mit ${samples.size} Messpunkten (Ø ${avgHr ?: "–"} BPM) importiert!")
+                    val avgHr = TrackPulseMath.avgInt(samples)
+                    val check = if (_uiState.value.qualityFilterEnabled) {
+                        TrackPulseMath.checkSessionQualityFilter(samplesCount = samples.size, avgHr = avgHr)
+                    } else {
+                        TrackPulseMath.QualityFilterResult(ok = true)
+                    }
+                    if (!check.ok) {
+                        appendCl831Log("⏭ Übersprungen (Filter: ${check.detail}) für TS $tsSec")
+                        showToast("⏭ Übersprungen: ${check.detail}")
+                    } else {
+                        saveCl831SessionToHistory(sensorName, tsSec, samples, "CL831 Speicher (0x22)")
+                        appendCl831Log("✅ Importiert: ${samples.size} Puls-Bytes (Ø ${avgHr ?: "–"} BPM) für TS $tsSec")
+                        showToast("✅ Einheit mit ${samples.size} Messpunkten (Ø ${avgHr ?: "–"} BPM) importiert!")
+                    }
                 }
             }
         }
@@ -921,12 +1789,10 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
 
     fun batchImportCl831Sessions(onlyNew: Boolean) {
         if (_uiState.value.gatt.batchRunning) return
-        if (!bleManager.isGattConnected()) {
-            openBleScanner(BleScanPurpose.GATT_DIAGNOSTIC)
-            return
-        }
-        viewModelScope.launch {
-            batchImportCl831SessionsSuspend(onlyNew)
+        ensureGattConnectedToSelectedSensor {
+            viewModelScope.launch {
+                batchImportCl831SessionsSuspend(onlyNew)
+            }
         }
     }
 
@@ -996,29 +1862,28 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun cl831ImportAndSend() {
-        if (!bleManager.isGattConnected()) {
-            pendingGattAction = { cl831ImportAndSend() }
-            openBleScanner(BleScanPurpose.GATT_DIAGNOSTIC)
-            return
-        }
-        viewModelScope.launch {
-            runCl831MemoryQuerySuspend()
-            if (_uiState.value.gatt.foundTimestamps.isEmpty()) {
-                showToast("Keine Einheiten im Sensor gefunden.")
-                return@launch
+        ensureGattConnectedToSelectedSensor {
+            viewModelScope.launch {
+                runCl831MemoryQuerySuspend()
+                if (_uiState.value.gatt.foundTimestamps.isEmpty()) {
+                    showToast("Keine Einheiten im Sensor gefunden.")
+                    return@launch
+                }
+                val sensorName = bleManager.gattDeviceName()
+                    ?: _uiState.value.activeTargetBleDevice?.name
+                    ?: TrackPulseConstants.KNOWN_SENSORS.first()
+                batchImportCl831SessionsSuspend(onlyNew = true)
+                if (batchAbortFlag) return@launch
+                _uiState.update {
+                    it.copy(
+                        gatt = it.gatt.copy(isOpen = false),
+                        activeTab = AppTab.HISTORY,
+                        exportSelectedSensor = sensorName
+                    )
+                }
+                sendDirectToGoogleSheetsSuspend()
+                disconnectGattDevice()
             }
-            val sensorName = bleManager.gattDeviceName() ?: TrackPulseConstants.KNOWN_SENSORS.first()
-            batchImportCl831SessionsSuspend(onlyNew = true)
-            if (batchAbortFlag) return@launch
-            _uiState.update {
-                it.copy(
-                    gatt = it.gatt.copy(isOpen = false),
-                    activeTab = AppTab.HISTORY,
-                    exportSelectedSensor = sensorName
-                )
-            }
-            sendDirectToGoogleSheetsSuspend()
-            disconnectGattDevice()
         }
     }
 
@@ -2265,7 +3130,9 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
             )
             p.copy(
                 deviceInfo = p.deviceInfo + (sensorName to merged),
-                knownBleDevices = known
+                knownBleDevices = known,
+                selectedBleSensorName = sensorName,
+                selectedBleSensorAddress = address
             )
         }
         val mapped = TrackPulseMath.getAthleteForSensor(_uiState.value.persisted, sensorName)
@@ -2278,8 +3145,16 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
             battery = devInfo.battery
         )
         _uiState.update { st ->
-            if (st.activeAthletes.any { it.macAddress == address }) st
-            else st.copy(activeAthletes = st.activeAthletes + newAthlete)
+            val nextAthletes = if (st.activeAthletes.any { it.macAddress == address }) {
+                st.activeAthletes
+            } else {
+                st.activeAthletes + newAthlete
+            }
+            st.copy(
+                activeAthletes = nextAthletes,
+                logPasteSelectedSensor = sensorName,
+                sheetsSyncSelectedSensor = sensorName
+            )
         }
         syncHrvSensorSelection()
         showToast("🟢 Verbunden mit $sensorName")
@@ -2340,7 +3215,11 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         devInfo: DeviceInfoRecord,
         hasChileaf: Boolean
     ) {
+        gattAutoConnectJob?.cancel()
+        gattAutoConnectJob = null
+        bleManager.stopTargetedSilentScan()
         updatePersisted { p ->
+            val known = (p.knownBleDevices.filterNot { it.address == address } + KnownBleDevice(address, sensorName)).takeLast(12)
             val prevInfo = p.deviceInfo[sensorName]
             val merged = DeviceInfoRecord(
                 model = devInfo.model ?: prevInfo?.model,
@@ -2350,11 +3229,19 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                 battery = devInfo.battery ?: prevInfo?.battery,
                 batteryAt = devInfo.batteryAt ?: prevInfo?.batteryAt
             )
-            p.copy(deviceInfo = p.deviceInfo + (sensorName to merged))
+            p.copy(
+                deviceInfo = p.deviceInfo + (sensorName to merged),
+                knownBleDevices = known,
+                selectedBleSensorName = sensorName,
+                selectedBleSensorAddress = address
+            )
         }
         _uiState.update {
             it.copy(
+                logPasteSelectedSensor = sensorName,
+                sheetsSyncSelectedSensor = sensorName,
                 gatt = it.gatt.copy(
+                    isAutoConnecting = false,
                     connectedDeviceName = sensorName,
                     connectedDeviceAddress = address,
                     reportText = report,
@@ -2373,6 +3260,7 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update {
             it.copy(
                 gatt = it.gatt.copy(
+                    isAutoConnecting = false,
                     connectedDeviceName = null,
                     connectedDeviceAddress = null,
                     statusText = "Verbindung getrennt."

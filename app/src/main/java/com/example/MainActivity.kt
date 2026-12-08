@@ -391,8 +391,8 @@ fun TrackPulseRootApp(viewModel: TrackPulseViewModel) {
             GattDiagnosticModal(
                 state = state,
                 viewModel = viewModel,
-                onRequestGattScan = {
-                    runWithBlePermissions { viewModel.openBleScanner(BleScanPurpose.GATT_DIAGNOSTIC) }
+                onRunWithBlePermissions = { action ->
+                    runWithBlePermissions(action)
                 }
             )
 
