@@ -2037,9 +2037,25 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         showToast("Standard-Drive-Ordner wiederhergestellt.")
     }
 
-    fun copyAppsScriptProfilesSnippet() {
-        _uiState.update { it.copy(pendingClipboardText = GoogleSheetsClient.APPS_SCRIPT_PROFILES_SNIPPET) }
-        showToast("📋 Apps-Script-Code für Drive-Ordner & Übersicht kopiert!")
+    fun copyAppsScriptProfilesSnippet(
+        sensor: String? = null,
+        fromDate: String? = null,
+        athleteName: String? = null
+    ) {
+        val persisted = _uiState.value.persisted
+        val latestRule = persisted.athleteReassignmentRules.lastOrNull()
+        val s = sensor?.trim()?.takeIf { it.isNotEmpty() } ?: latestRule?.sensor ?: "sPulse06261825"
+        val d = fromDate?.trim()?.let { TrackPulseMath.normalizeGermanDateInput(it) ?: it }
+            ?.takeIf { it.isNotEmpty() } ?: latestRule?.fromDate ?: "08.12.2026"
+        val a = athleteName?.trim()?.takeIf { it.isNotEmpty() } ?: latestRule?.athleteName ?: "Felina"
+        val snippet = GoogleSheetsClient.buildAppsScriptSnippet(
+            sensor = s,
+            fromDate = d,
+            athleteName = a,
+            folderId = persisted.driveFolderId
+        )
+        _uiState.update { it.copy(pendingClipboardText = snippet) }
+        showToast("📋 Apps-Script-Code kopiert (inkl. 1-Klick-Funktion für $s → $a)!")
     }
 
     fun updateHistoryNote(id: String, newNote: String) {
@@ -2158,7 +2174,7 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         }
 
         refreshActiveAthleteDisplayNames()
-        scheduleAutoSaveProfilesToDrive()
+        scheduleAutoSaveProfilesToDrive(silent = true)
 
         val count = updatedSessions.size
         val hrHint = if (hrChanges.isNotEmpty()) " · HF aktualisiert" else ""
@@ -2169,10 +2185,12 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         if (syncToSheets && url.startsWith("https://script.google.com/")) {
             viewModelScope.launch {
                 val persistedNow = _uiState.value.persisted
+                val folderId = persistedNow.driveFolderId.ifBlank { TrackPulseConstants.DEFAULT_DRIVE_FOLDER_ID }
                 val rows = updatedSessions.map { TrackPulseMath.buildSheetsRowForSession(persistedNow, it) }
                 try {
                     val res = sheetsClient.reassignAthleteInSheets(
                         webAppUrl = url,
+                        folderId = folderId,
                         sensor = cleanSensor,
                         fromDate = normFromDate,
                         athleteName = resolvedTargetName,
@@ -2180,29 +2198,29 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                         alsoAssignSensor = alsoAssignSensor
                     )
                     if (res.ok && res.scriptSupported) {
+                        val driveHint = if (res.driveFilesRenamed > 0) {
+                            " · ${res.driveFilesRenamed} Datei(en) in Google Drive umbenannt"
+                        } else ""
                         val fb = ExportFeedback(
-                            title = "✅ Regel aktiv & Google Sheets aktualisiert",
-                            detail = "$cleanSensor ab $normFromDate → $resolvedTargetName ($count Einheit(en) lokal & ${res.updatedInSheets} in Sheets aktualisiert$profHint$mapHint$hrHint). Bleibt auch nach „Sheets laden“ dauerhaft erhalten."
+                            title = "✅ Regel aktiv · Sheets & Drive aktualisiert",
+                            detail = "$cleanSensor ab $normFromDate → $resolvedTargetName ($count lokal · ${res.updatedInSheets} in Sheets$driveHint$profHint$mapHint$hrHint). Bleibt auch nach „Sheets laden“ dauerhaft erhalten."
                         )
                         _uiState.update { it.copy(reassignFeedback = fb, exportFeedback = fb) }
-                        showToast("✅ $count Einheit(en) lokal & in Sheets auf $resolvedTargetName umgestellt$hrHint!")
                     } else {
                         val fb = ExportFeedback(
                             isWarning = true,
-                            title = "✅ In der App dauerhaft auf $resolvedTargetName umgestellt",
-                            detail = "$count Einheit(en) von $cleanSensor ab $normFromDate wurden auf $resolvedTargetName umgestellt$profHint$mapHint$hrHint und bleiben ab sofort auch nach „Sheets laden“ erhalten. Für automatische Aktualisierung direkt in Google Sheets („Übersicht“ & Spalte K) einmalig den erweiterten Apps-Script-Code einfügen."
+                            title = "⚠️ Apps-Script-Update für Google Drive & Sheets nötig",
+                            detail = "In der App ist $cleanSensor ab $normFromDate dauerhaft auf $resolvedTargetName umgestellt ($count Einheiten$profHint$mapHint$hrHint). Damit auch deine Google-Drive-Dateien (TrackPulseCoach/$cleanSensor/…_Ella.csv) und die Tabelle „Übersicht“ umbenannt werden, tippe unten auf „Apps-Script-Code & Anleitung“."
                         )
                         _uiState.update { it.copy(reassignFeedback = fb, exportFeedback = fb) }
-                        showToast("✅ Dauerhaft in der App auf $resolvedTargetName umgestellt ($count Einheiten).")
                     }
                 } catch (e: Exception) {
                     val fb = ExportFeedback(
                         isWarning = true,
                         title = "✅ In der App dauerhaft auf $resolvedTargetName umgestellt",
-                        detail = "$count Einheit(en) ab $normFromDate lokal umgestellt$profHint$mapHint$hrHint (Regel aktiv). Google-Sheets-Update fehlgeschlagen: ${e.message}"
+                        detail = "$count Einheit(en) ab $normFromDate lokal umgestellt$profHint$mapHint$hrHint (Regel aktiv). Google-Sheets/Drive-Update fehlgeschlagen: ${e.message}"
                     )
                     _uiState.update { it.copy(reassignFeedback = fb, exportFeedback = fb) }
-                    showToast("✅ Lokal auf $resolvedTargetName umgestellt (Sheets-Sync fehlgeschlagen).")
                 }
             }
         } else {
@@ -2215,7 +2233,6 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                 }
             )
             _uiState.update { it.copy(reassignFeedback = fb) }
-            showToast("✅ $cleanSensor ab $normFromDate → $resolvedTargetName gespeichert")
         }
     }
 
@@ -2275,10 +2292,13 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         val url = _uiState.value.persisted.sheetsWebAppUrl.trim()
         if (url.startsWith("https://script.google.com/")) {
             viewModelScope.launch {
-                val row = TrackPulseMath.buildSheetsRowForSession(_uiState.value.persisted, sess)
+                val persistedNow = _uiState.value.persisted
+                val folderId = persistedNow.driveFolderId.ifBlank { TrackPulseConstants.DEFAULT_DRIVE_FOLDER_ID }
+                val row = TrackPulseMath.buildSheetsRowForSession(persistedNow, sess)
                 try {
                     val res = sheetsClient.reassignAthleteInSheets(
                         webAppUrl = url,
+                        folderId = folderId,
                         sensor = sess.sensor,
                         fromDate = sess.date,
                         athleteName = resolvedTargetName,
@@ -2286,7 +2306,8 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                         alsoAssignSensor = false
                     )
                     if (res.ok && res.scriptSupported) {
-                        showToast("✅ Einheit auf $resolvedTargetName umgestellt & in Sheets aktualisiert")
+                        val driveHint = if (res.driveFilesRenamed > 0) " & ${res.driveFilesRenamed} Drive-Datei(en) umbenannt" else ""
+                        showToast("✅ Einheit auf $resolvedTargetName umgestellt & in Sheets aktualisiert$driveHint")
                     } else {
                         showToast("✅ Einheit dauerhaft lokal auf $resolvedTargetName umgestellt")
                     }
@@ -2520,7 +2541,7 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    private fun scheduleAutoSaveProfilesToDrive() {
+    private fun scheduleAutoSaveProfilesToDrive(silent: Boolean = false) {
         updatePersisted { it.copy(pendingProfileSync = true) }
         profileAutoSyncJob?.cancel()
 
@@ -2544,7 +2565,7 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
 
         profileAutoSyncJob = viewModelScope.launch {
             delay(800L)
-            pushProfilesToCloudSuspend(silent = false)
+            pushProfilesToCloudSuspend(silent = silent)
         }
     }
 

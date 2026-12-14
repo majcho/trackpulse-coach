@@ -105,6 +105,7 @@ data class DriveProfilesSaveResult(
 data class AthleteReassignSheetsResult(
     val ok: Boolean,
     val updatedInSheets: Int = 0,
+    val driveFilesRenamed: Int = 0,
     val scriptSupported: Boolean = false,
     val error: String? = null
 )
@@ -439,14 +440,17 @@ class GoogleSheetsClient {
 
     suspend fun reassignAthleteInSheets(
         webAppUrl: String,
+        folderId: String,
         sensor: String,
         fromDate: String,
         athleteName: String,
         rows: List<List<String>>,
         alsoAssignSensor: Boolean = true
     ): AthleteReassignSheetsResult = withContext(Dispatchers.IO) {
+        val safeFolder = folderId.trim().ifEmpty { TrackPulseConstants.DEFAULT_DRIVE_FOLDER_ID }
         val payload = buildJsonObject {
             put("action", "reassignAthlete")
+            put("folderId", safeFolder)
             put("sensor", sensor)
             put("fromDate", fromDate)
             put("athleteName", athleteName)
@@ -462,19 +466,6 @@ class GoogleSheetsClient {
                     })
                 }
             })
-            put("bySensor", buildJsonObject {
-                put(sensor, buildJsonArray {
-                    rows.forEach { row ->
-                        add(buildJsonArray {
-                            row.forEachIndexed { idx, cell ->
-                                val asNum = if (idx in setOf(5, 6, 7, 8, 9, 11)) cell.toIntOrNull() else null
-                                if (asNum != null) add(JsonPrimitive(asNum)) else add(JsonPrimitive(cell))
-                            }
-                        })
-                    }
-                })
-            })
-            put("applyFilters", false)
         }
         val respBody = httpPostFollowRedirects(webAppUrl, payload.toString())
         val root = parseJsonObjectOrThrow(respBody)
@@ -485,11 +476,15 @@ class GoogleSheetsClient {
                 error = root["error"]?.asStr() ?: "Unbekannte Antwort vom Skript"
             )
         }
-        val handledReassign = root["action"]?.asStr() == "reassignAthlete" || root["reassigned"] != null
+        val handledReassign = root["action"]?.asStr() == "reassignAthlete" ||
+            root["reassigned"] != null ||
+            root["driveFilesRenamed"] != null
         val updatedCount = root["reassigned"]?.asIntOrNull() ?: root["updated"]?.asIntOrNull() ?: 0
+        val driveRenamed = root["driveFilesRenamed"]?.asIntOrNull() ?: 0
         AthleteReassignSheetsResult(
             ok = true,
             updatedInSheets = updatedCount,
+            driveFilesRenamed = driveRenamed,
             scriptSupported = handledReassign
         )
     }
@@ -583,9 +578,90 @@ function handleSaveProfiles_(data) {
   })).setMimeType(ContentService.MimeType.JSON);
 }
 
+function deDateToIso_(deDate) {
+  const m = String(deDate || "").trim().match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+  if (!m) return "";
+  const d = ("0" + m[1]).slice(-2);
+  const mo = ("0" + m[2]).slice(-2);
+  return m[3] + "-" + mo + "-" + d;
+}
+
+function replaceAthleteInNotesJs_(notes, newName) {
+  const target = String(newName || "").trim();
+  const parts = String(notes || "").split("|").map(function(s) { return s.trim(); }).filter(function(s) {
+    return s && !/^Athlet\s*:/i.test(s) && s.toLowerCase() !== target.toLowerCase();
+  });
+  return ["Athlet: " + target].concat(parts).join(" | ");
+}
+
+function renameSensorDriveFiles_(folderId, sensorName, fromDateDe, newAthleteName) {
+  const fromIso = deDateToIso_(fromDateDe);
+  if (!fromIso || !sensorName || !newAthleteName) return 0;
+  const safeAthlete = String(newAthleteName).trim().replace(/[^\wäöüÄÖÜß-]+/g, "_");
+  const candidateFolders = [];
+  const seenIds = {};
+  function addFolder(f) {
+    if (f && !seenIds[f.getId()]) {
+      seenIds[f.getId()] = true;
+      candidateFolders.push(f);
+    }
+  }
+  try {
+    const root = DriveApp.getFolderById((folderId || DEFAULT_PROFILES_FOLDER_ID).trim());
+    const subs = root.getFoldersByName(sensorName);
+    while (subs.hasNext()) addFolder(subs.next());
+    addFolder(root);
+  } catch (e) {}
+  try {
+    const tpFolders = DriveApp.getFoldersByName("TrackPulseCoach");
+    while (tpFolders.hasNext()) {
+      const tp = tpFolders.next();
+      const subs = tp.getFoldersByName(sensorName);
+      while (subs.hasNext()) addFolder(subs.next());
+    }
+  } catch (e) {}
+  try {
+    const direct = DriveApp.getFoldersByName(sensorName);
+    while (direct.hasNext()) addFolder(direct.next());
+  } catch (e) {}
+
+  let renamed = 0;
+  const escRe = /[.*+?^()|[\]\\{}$]/g;
+  const escSensor = sensorName.replace(escRe, "\\$&");
+  const fileRe = new RegExp("^(\\d{4}-\\d{2}-\\d{2})_(\\d{2}-\\d{2})_(.*?" + escSensor + ")_([^.]+)\\.(csv|png|json|txt)$", "i");
+  candidateFolders.forEach(function(folder) {
+    const files = folder.getFiles();
+    while (files.hasNext()) {
+      const file = files.next();
+      const name = file.getName();
+      const m = name.match(fileRe);
+      if (!m) continue;
+      const fileDateIso = m[1];
+      const oldAth = m[4];
+      const ext = m[5];
+      if (fileDateIso >= fromIso && oldAth.toLowerCase() !== safeAthlete.toLowerCase()) {
+        const nextName = m[1] + "_" + m[2] + "_" + m[3] + "_" + safeAthlete + "." + ext;
+        file.setName(nextName);
+        if (ext.toLowerCase() === "csv") {
+          try {
+            const txt = file.getBlob().getDataAsString("UTF-8");
+            const escOld = oldAth.replace(escRe, "\\$&");
+            const updatedTxt = txt.replace(new RegExp("\\b" + escOld + "\\b", "g"), String(newAthleteName).trim());
+            if (updatedTxt !== txt) file.setContent(updatedTxt);
+          } catch (err) {}
+        }
+        renamed++;
+      }
+    }
+  });
+  return renamed;
+}
+
 function handleReassignAthlete_(data) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sensorName = String(data.sensor || "").trim();
+  const newAthlete = String(data.athleteName || "").trim();
+  const fromIso = deDateToIso_(data.fromDate);
   const sheet = ss ? ss.getSheetByName(sensorName) : null;
   if (!sheet) {
     return ContentService.createTextOutput(JSON.stringify({
@@ -604,30 +680,69 @@ function handleReassignAthlete_(data) {
     const d = String(vals[r][0] || "").trim();
     const t = String(vals[r][1] || "").trim().slice(0, 5);
     const upd = byKey[d + "|" + t];
+    const rowIso = deDateToIso_(d);
     if (upd) {
       if (upd.title) sheet.getRange(r + 1, 4).setValue(upd.title);
       if (upd.notes !== undefined) sheet.getRange(r + 1, 11).setValue(upd.notes);
       if (upd.calories) sheet.getRange(r + 1, 12).setValue(Number(upd.calories) || upd.calories);
       reassigned++;
+    } else if (fromIso && rowIso && rowIso >= fromIso && newAthlete) {
+      const oldTitle = String(vals[r][3] || "").trim();
+      if (oldTitle) {
+        const nextTitle = oldTitle.replace(/([–-]\s*)[^–-]+$/, "$1" + newAthlete);
+        if (nextTitle !== oldTitle) sheet.getRange(r + 1, 4).setValue(nextTitle);
+      }
+      const nextNotes = replaceAthleteInNotesJs_(vals[r][10], newAthlete);
+      sheet.getRange(r + 1, 11).setValue(nextNotes);
+      reassigned++;
     }
   }
-  if (data.alsoAssignSensor && data.athleteName) {
+  if (data.alsoAssignSensor && newAthlete) {
     const overview = ss.getSheetByName("Übersicht");
     if (overview) {
       const ov = overview.getDataRange().getValues();
       for (let r = 0; r < ov.length; r++) {
         if (String(ov[r][0] || "").trim() === sensorName) {
-          overview.getRange(r + 1, 2).setValue(String(data.athleteName).trim());
+          overview.getRange(r + 1, 2).setValue(newAthlete);
         }
       }
     }
   }
+  const driveFilesRenamed = renameSensorDriveFiles_(data.folderId, sensorName, data.fromDate, newAthlete);
   return ContentService.createTextOutput(JSON.stringify({
     ok: true,
     action: "reassignAthlete",
-    reassigned: reassigned
+    reassigned: reassigned,
+    driveFilesRenamed: driveFilesRenamed
   })).setMimeType(ContentService.MimeType.JSON);
 }"""
+
+        fun buildAppsScriptSnippet(
+            sensor: String = "sPulse06261825",
+            fromDate: String = "08.12.2026",
+            athleteName: String = "Felina",
+            folderId: String = TrackPulseConstants.DEFAULT_DRIVE_FOLDER_ID
+        ): String {
+            val s = sensor.trim().ifEmpty { "sPulse06261825" }.replace("\"", "")
+            val d = fromDate.trim().ifEmpty { "08.12.2026" }.replace("\"", "")
+            val a = athleteName.trim().ifEmpty { "Felina" }.replace("\"", "")
+            val fid = folderId.trim().ifEmpty { TrackPulseConstants.DEFAULT_DRIVE_FOLDER_ID }.replace("\"", "")
+            val oneClickRunner = """
+// === SOFORT-AUSFÜHRUNG (im Apps-Script-Editor oben auswählen & auf ▶ Ausführen klicken) ===
+function einmalig_Umstellung_ausfuehren() {
+  const res = handleReassignAthlete_({
+    sensor: "$s",
+    fromDate: "$d",
+    athleteName: "$a",
+    alsoAssignSensor: true,
+    folderId: "$fid",
+    updates: []
+  });
+  Logger.log(res.getContent());
+}
+""".trimStart()
+            return oneClickRunner + "\n" + APPS_SCRIPT_PROFILES_SNIPPET
+        }
     }
 
     private fun parseJsonObjectOrThrow(raw: String): JsonObject {

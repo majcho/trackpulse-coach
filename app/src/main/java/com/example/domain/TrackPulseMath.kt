@@ -814,9 +814,14 @@ object TrackPulseMath {
 
     fun buildSheetsRowForSession(state: PersistedAppState, h: HistorySession): List<String> {
         val athName = getEntryAthleteName(state, h)
+        val oldFromNotes = extractAthleteFromNotes(h.notes, state.profiles.map { it.name }).orEmpty()
         var note = h.notes
         if (athName.isNotEmpty() && !note.contains(athName, ignoreCase = true)) {
-            note = replaceAthleteInNotes(note, athName)
+            note = replaceAthleteInNotes(note, athName, oldFromNotes)
+        }
+        var title = h.title
+        if (athName.isNotEmpty() && oldFromNotes.isNotEmpty() && !oldFromNotes.equals(athName, ignoreCase = true)) {
+            title = replaceAthleteInTitle(title, athName, oldFromNotes)
         }
         val durSec = parseDurationToSeconds(h.duration)
         val kcal = calculateCaloriesKeytel(h, getProfileForEntry(state, h))
@@ -824,7 +829,7 @@ object TrackPulseMath {
             h.date,
             h.time,
             h.source,
-            h.title,
+            title,
             if (durSec > 0) formatDurationSec(durSec.toDouble()) else h.duration,
             h.distance?.toString() ?: "",
             h.avgHr?.toString() ?: "",

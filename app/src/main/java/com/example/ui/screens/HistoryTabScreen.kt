@@ -98,6 +98,7 @@ fun HistoryTabScreen(
     var reassignFromDate by remember { mutableStateOf("08.12.2026") }
     var reassignAthleteName by remember { mutableStateOf("") }
     var reassignAlsoMapSensor by remember { mutableStateOf(true) }
+    var showAppsScriptGuideDialog by remember { mutableStateOf(false) }
     var singleSessionToReassign by remember { mutableStateOf<HistorySession?>(null) }
     var singleSessionAthleteInput by remember { mutableStateOf("") }
 
@@ -807,8 +808,15 @@ fun HistoryTabScreen(
                                     Text(text = fb.detail, style = MaterialTheme.typography.bodySmall, color = c.textMuted)
                                     if (fb.isWarning) {
                                         TpButton(
-                                            text = "Apps-Script-Code kopieren",
-                                            onClick = { viewModel.copyAppsScriptProfilesSnippet() },
+                                            text = "Apps-Script-Code & Anleitung",
+                                            onClick = {
+                                                viewModel.copyAppsScriptProfilesSnippet(
+                                                    sensor = reassignSensor,
+                                                    fromDate = normPreviewDate ?: reassignFromDate,
+                                                    athleteName = reassignAthleteName
+                                                )
+                                                showAppsScriptGuideDialog = true
+                                            },
                                             style = TpButtonStyle.PRIMARY,
                                             icon = Icons.Default.ContentCopy,
                                             compact = true,
@@ -898,6 +906,50 @@ fun HistoryTabScreen(
             },
             dismissButton = {
                 TextButton(onClick = { singleSessionToReassign = null }) { Text("Abbrechen") }
+            }
+        )
+    }
+
+    if (showAppsScriptGuideDialog) {
+        val targetAth = reassignAthleteName.trim().ifEmpty { "Felina" }
+        val targetDate = TrackPulseMath.normalizeGermanDateInput(reassignFromDate) ?: reassignFromDate
+        AlertDialog(
+            onDismissRequest = { showAppsScriptGuideDialog = false },
+            title = { Text("Google Drive & Sheets umbenennen") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Der Code (inkl. 1-Klick-Funktion für $reassignSensor ab $targetDate → $targetAth) wurde bereits in deine Zwischenablage kopiert.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.accent,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "1. Öffne dein Google Sheet → Erweiterungen → Apps Script.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.text
+                    )
+                    Text(
+                        text = "2. Füge den kopierten Code ganz unten ein und speichere (Strg+S).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.text
+                    )
+                    Text(
+                        text = "3. Wähle oben im Funktions-Menü „einmalig_Umstellung_ausfuehren“ und klicke ▶ Ausführen — sofort werden alle CSV-Dateien in Google Drive (ab $targetDate), Spalte D/K und „Übersicht“ auf $targetAth geändert.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.text
+                    )
+                    Text(
+                        text = "Optional für künftige App-Umstellungen: Die 3 if-Zeilen aus dem Kommentar oben in doGet/doPost eintragen und „Bereitstellen → Bereitstellungen verwalten → Neue Version“ wählen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textMuted
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAppsScriptGuideDialog = false }) {
+                    Text("Verstanden", color = c.accent, fontWeight = FontWeight.Bold)
+                }
             }
         )
     }
