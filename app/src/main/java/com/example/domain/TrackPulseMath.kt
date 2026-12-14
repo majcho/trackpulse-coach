@@ -149,8 +149,9 @@ object TrackPulseMath {
     }
 
     fun isDateOnOrAfter(dateStr: String?, fromDateStr: String?): Boolean {
+        val normDate = normalizeGermanDateInput(dateStr) ?: return false
         val normFrom = normalizeGermanDateInput(fromDateStr) ?: return false
-        val dMs = parseGermanDateTimeToMs(dateStr, "00:00")
+        val dMs = parseGermanDateTimeToMs(normDate, "00:00")
         val fMs = parseGermanDateTimeToMs(normFrom, "00:00")
         return dMs > 0L && fMs > 0L && dMs >= fMs
     }
@@ -536,6 +537,46 @@ object TrackPulseMath {
         return (listOf("Athlet: $target") + keptParts).joinToString(" | ")
     }
 
+    fun replaceAthleteInTitle(title: String, newAthleteName: String, oldAthleteName: String = ""): String {
+        val t = title.trim()
+        val target = newAthleteName.trim()
+        val old = oldAthleteName.trim()
+        if (t.isEmpty() || target.isEmpty() || old.isEmpty()) return t
+        val suffixes = listOf("– $old", "- $old")
+        for (sfx in suffixes) {
+            if (t.endsWith(sfx, ignoreCase = true)) {
+                val prefix = t.dropLast(sfx.length).trimEnd()
+                return if (prefix.isNotEmpty()) "$prefix – $target" else target
+            }
+        }
+        return t
+    }
+
+    fun resolveRuleAthleteForSession(
+        state: PersistedAppState,
+        sensor: String,
+        date: String,
+        time: String
+    ): String? {
+        val cleanSensor = sensor.trim()
+        if (cleanSensor.isEmpty()) return null
+        val key = makeDateTimeKey(date, time)
+        val composite = "$cleanSensor|$key"
+        state.sessionAthleteOverrides[composite]?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        state.sessionAthleteOverrides.entries.firstOrNull { (k, v) ->
+            k.equals(composite, ignoreCase = true) && v.isNotBlank()
+        }?.value?.trim()?.let { return it }
+
+        val matchingRule = state.athleteReassignmentRules
+            .filter { rule ->
+                rule.sensor.trim().equals(cleanSensor, ignoreCase = true) &&
+                    rule.athleteName.isNotBlank() &&
+                    isDateOnOrAfter(date, rule.fromDate)
+            }
+            .maxByOrNull { parseGermanDateTimeToMs(it.fromDate, "00:00") }
+        return matchingRule?.athleteName?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
     fun getAthleteForSensor(state: PersistedAppState, sensorName: String): AthleteProfile? {
         val profId = state.sensorMapping[sensorName]
         if (profId.isNullOrEmpty()) return null
@@ -543,6 +584,7 @@ object TrackPulseMath {
     }
 
     fun getEntryAthleteName(state: PersistedAppState, h: HistorySession): String {
+        resolveRuleAthleteForSession(state, h.sensor, h.date, h.time)?.let { return it }
         val explicit = h.athleteName.trim().ifEmpty {
             extractAthleteFromNotes(h.notes, state.profiles.map { it.name }).orEmpty()
         }
@@ -551,11 +593,12 @@ object TrackPulseMath {
     }
 
     fun getProfileForEntry(state: PersistedAppState, h: HistorySession): AthleteProfile? {
-        val explicit = h.athleteName.trim().ifEmpty {
-            extractAthleteFromNotes(h.notes, state.profiles.map { it.name }).orEmpty()
-        }
-        if (explicit.isNotEmpty()) {
-            val norm = explicit.lowercase(Locale.GERMANY)
+        val resolved = resolveRuleAthleteForSession(state, h.sensor, h.date, h.time)
+            ?: h.athleteName.trim().ifEmpty {
+                extractAthleteFromNotes(h.notes, state.profiles.map { it.name }).orEmpty()
+            }
+        if (resolved.isNotEmpty()) {
+            val norm = resolved.lowercase(Locale.GERMANY)
             return state.profiles.find { it.name.trim().lowercase(Locale.GERMANY) == norm }
         }
         return getAthleteForSensor(state, h.sensor)
@@ -613,11 +656,19 @@ object TrackPulseMath {
             .toMutableMap()
         TrackPulseConstants.KNOWN_SENSORS.forEach { s -> cleanMapping.putIfAbsent(s, "") }
 
+        val cleanRules = state.athleteReassignmentRules.filter { r ->
+            r.sensor.isNotBlank() &&
+                !isNonSensorInfoTab(r.sensor) &&
+                isValidGermanDate(r.fromDate) &&
+                r.athleteName.isNotBlank()
+        }
+
         return state.copy(
             history = cleanHistory,
             sensorMapping = cleanMapping,
             sheetsRefs = cleanRefsMap(state.sheetsRefs),
-            sheetsIncompleteRefs = cleanRefsMap(state.sheetsIncompleteRefs)
+            sheetsIncompleteRefs = cleanRefsMap(state.sheetsIncompleteRefs),
+            athleteReassignmentRules = cleanRules
         )
     }
 

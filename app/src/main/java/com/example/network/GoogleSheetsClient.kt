@@ -2,6 +2,7 @@ package com.example.network
 
 import com.example.model.AthleteProfile
 import com.example.model.DeviceInfoRecord
+import com.example.model.SensorAthleteRule
 import com.example.model.TrackPulseConstants
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -233,6 +234,8 @@ class GoogleSheetsClient {
         profiles: List<AthleteProfile>,
         sensorMapping: Map<String, String>,
         athletesBySensor: Map<String, String>,
+        athleteReassignmentRules: List<SensorAthleteRule> = emptyList(),
+        sessionAthleteOverrides: Map<String, String> = emptyMap(),
         updatedAt: String,
         fallbackFullBackupJson: String
     ): DriveProfilesSaveResult = withContext(Dispatchers.IO) {
@@ -261,6 +264,18 @@ class GoogleSheetsClient {
             })
             put("athletesBySensor", buildJsonObject {
                 athletesBySensor.forEach { (k, v) -> put(k, v) }
+            })
+            put("athleteReassignmentRules", buildJsonArray {
+                athleteReassignmentRules.forEach { r ->
+                    add(buildJsonObject {
+                        put("sensor", r.sensor)
+                        put("fromDate", r.fromDate)
+                        put("athleteName", r.athleteName)
+                    })
+                }
+            })
+            put("sessionAthleteOverrides", buildJsonObject {
+                sessionAthleteOverrides.forEach { (k, v) -> put(k, v) }
             })
         }
 
@@ -427,13 +442,15 @@ class GoogleSheetsClient {
         sensor: String,
         fromDate: String,
         athleteName: String,
-        rows: List<List<String>>
+        rows: List<List<String>>,
+        alsoAssignSensor: Boolean = true
     ): AthleteReassignSheetsResult = withContext(Dispatchers.IO) {
         val payload = buildJsonObject {
             put("action", "reassignAthlete")
             put("sensor", sensor)
             put("fromDate", fromDate)
             put("athleteName", athleteName)
+            put("alsoAssignSensor", alsoAssignSensor)
             put("updates", buildJsonArray {
                 rows.forEach { r ->
                     add(buildJsonObject {
@@ -523,7 +540,9 @@ function handleSaveProfiles_(data) {
     folderId: fid,
     profiles: data.profiles || [],
     sensorMapping: data.sensorMapping || {},
-    athletesBySensor: data.athletesBySensor || {}
+    athletesBySensor: data.athletesBySensor || {},
+    athleteReassignmentRules: data.athleteReassignmentRules || [],
+    sessionAthleteOverrides: data.sessionAthleteOverrides || {}
   };
   const content = JSON.stringify(payload, null, 2);
   const files = folder.getFilesByName(PROFILES_FILE_NAME);
@@ -566,10 +585,11 @@ function handleSaveProfiles_(data) {
 
 function handleReassignAthlete_(data) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = ss ? ss.getSheetByName(String(data.sensor || "").trim()) : null;
+  const sensorName = String(data.sensor || "").trim();
+  const sheet = ss ? ss.getSheetByName(sensorName) : null;
   if (!sheet) {
     return ContentService.createTextOutput(JSON.stringify({
-      ok: false, error: "Tabellenblatt nicht gefunden: " + data.sensor
+      ok: false, error: "Tabellenblatt nicht gefunden: " + sensorName
     })).setMimeType(ContentService.MimeType.JSON);
   }
   const updates = data.updates || [];
@@ -589,6 +609,17 @@ function handleReassignAthlete_(data) {
       if (upd.notes !== undefined) sheet.getRange(r + 1, 11).setValue(upd.notes);
       if (upd.calories) sheet.getRange(r + 1, 12).setValue(Number(upd.calories) || upd.calories);
       reassigned++;
+    }
+  }
+  if (data.alsoAssignSensor && data.athleteName) {
+    const overview = ss.getSheetByName("Übersicht");
+    if (overview) {
+      const ov = overview.getDataRange().getValues();
+      for (let r = 0; r < ov.length; r++) {
+        if (String(ov[r][0] || "").trim() === sensorName) {
+          overview.getRange(r + 1, 2).setValue(String(data.athleteName).trim());
+        }
+      }
     }
   }
   return ContentService.createTextOutput(JSON.stringify({

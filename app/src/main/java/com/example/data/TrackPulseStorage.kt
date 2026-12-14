@@ -11,6 +11,7 @@ import com.example.model.IntervalUnit
 import com.example.model.KnownBleDevice
 import com.example.model.PersistedAppState
 import com.example.model.SavedIntervalProgram
+import com.example.model.SensorAthleteRule
 import com.example.model.TrackPulseConstants
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -75,13 +76,20 @@ class TrackPulseStorage(private val context: Context) {
             athletesBySensor[k] = v.asStringOrEmpty()
         }
 
+        val rules = parseReassignmentRulesArray(root["athleteReassignmentRules"]?.asJsonArrayOrNull())
+            ?: emptyList()
+        val overrides = parseStringMap(root["sessionAthleteOverrides"]?.asJsonObjectOrNull())
+            ?: emptyMap()
+
         return DriveProfilesPayload(
             schemaVersion = root.intVal("schemaVersion") ?: 1,
             updatedAt = root.str("updatedAt").orEmpty(),
             folderId = extractDriveFolderId(root.str("folderId").orEmpty()),
             profiles = profiles,
             sensorMapping = sensorMapping,
-            athletesBySensor = athletesBySensor
+            athletesBySensor = athletesBySensor,
+            athleteReassignmentRules = rules,
+            sessionAthleteOverrides = overrides
         )
     }
 
@@ -244,6 +252,14 @@ class TrackPulseStorage(private val context: Context) {
             ?.takeIf { it.isNotEmpty() }
             ?: base.recentIntervalPrograms
 
+        val athleteReassignmentRules = parseReassignmentRulesArray(
+            root["athleteReassignmentRules"]?.asJsonArrayOrNull()
+        ) ?: base.athleteReassignmentRules
+
+        val sessionAthleteOverrides = parseStringMap(
+            root["sessionAthleteOverrides"]?.asJsonObjectOrNull()
+        ) ?: base.sessionAthleteOverrides
+
         return PersistedAppState(
             theme = theme,
             profiles = profiles,
@@ -261,8 +277,31 @@ class TrackPulseStorage(private val context: Context) {
             knownBleDevices = knownBleDevices,
             selectedBleSensorName = selectedBleSensorName,
             selectedBleSensorAddress = selectedBleSensorAddress,
-            recentIntervalPrograms = recentIntervalPrograms
+            recentIntervalPrograms = recentIntervalPrograms,
+            athleteReassignmentRules = athleteReassignmentRules,
+            sessionAthleteOverrides = sessionAthleteOverrides
         )
+    }
+
+    private fun parseReassignmentRulesArray(arr: JsonArray?): List<SensorAthleteRule>? {
+        return arr?.mapNotNull { el ->
+            val obj = el.asJsonObjectOrNull() ?: return@mapNotNull null
+            val sensor = obj.str("sensor")?.trim().orEmpty()
+            val fromDate = obj.str("fromDate")?.trim().orEmpty()
+            val athleteName = obj.str("athleteName")?.trim().orEmpty()
+            if (sensor.isEmpty() || fromDate.isEmpty() || athleteName.isEmpty()) return@mapNotNull null
+            SensorAthleteRule(sensor = sensor, fromDate = fromDate, athleteName = athleteName)
+        }
+    }
+
+    private fun parseStringMap(obj: JsonObject?): Map<String, String>? {
+        if (obj == null) return null
+        val out = LinkedHashMap<String, String>()
+        obj.forEach { (k, v) ->
+            val value = v.asStringOrEmpty().trim()
+            if (k.isNotBlank() && value.isNotEmpty()) out[k] = value
+        }
+        return out
     }
 
     private fun parseProfilesArray(arr: JsonArray?): List<AthleteProfile>? {

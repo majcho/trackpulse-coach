@@ -120,13 +120,22 @@ data class AthleteProfile(
 )
 
 @Serializable
+data class SensorAthleteRule(
+    val sensor: String,
+    val fromDate: String,
+    val athleteName: String
+)
+
+@Serializable
 data class DriveProfilesPayload(
     val schemaVersion: Int = 1,
     val updatedAt: String = "",
     val folderId: String = TrackPulseConstants.DEFAULT_DRIVE_FOLDER_ID,
     val profiles: List<AthleteProfile> = emptyList(),
     val sensorMapping: Map<String, String> = emptyMap(),
-    val athletesBySensor: Map<String, String> = emptyMap()
+    val athletesBySensor: Map<String, String> = emptyMap(),
+    val athleteReassignmentRules: List<SensorAthleteRule> = emptyList(),
+    val sessionAthleteOverrides: Map<String, String> = emptyMap()
 )
 
 @Serializable
@@ -194,7 +203,9 @@ data class PersistedAppState(
     val knownBleDevices: List<KnownBleDevice> = emptyList(),
     val selectedBleSensorName: String = "",
     val selectedBleSensorAddress: String = "",
-    val recentIntervalPrograms: List<SavedIntervalProgram> = TrackPulseConstants.DEFAULT_INTERVAL_PROGRAMS
+    val recentIntervalPrograms: List<SavedIntervalProgram> = TrackPulseConstants.DEFAULT_INTERVAL_PROGRAMS,
+    val athleteReassignmentRules: List<SensorAthleteRule> = emptyList(),
+    val sessionAthleteOverrides: Map<String, String> = emptyMap()
 )
 
 enum class AppTab { LIVE, HISTORY, PROFILES }

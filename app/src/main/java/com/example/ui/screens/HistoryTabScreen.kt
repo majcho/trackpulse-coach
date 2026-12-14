@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
@@ -42,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,11 +83,17 @@ fun HistoryTabScreen(
     var showClearConfirm by remember { mutableStateOf(false) }
     var showTsvPreview by remember { mutableStateOf(false) }
     var showReassignPanel by remember { mutableStateOf(false) }
-    var reassignSensor by remember(state.allKnownSensors) {
+    var reassignSensor by remember {
         mutableStateOf(
             state.activeTargetBleDevice?.name?.takeIf { it in state.allKnownSensors }
                 ?: state.allKnownSensors.firstOrNull().orEmpty()
         )
+    }
+    LaunchedEffect(state.allKnownSensors) {
+        if (reassignSensor.isBlank() || reassignSensor !in state.allKnownSensors) {
+            reassignSensor = state.activeTargetBleDevice?.name?.takeIf { it in state.allKnownSensors }
+                ?: state.allKnownSensors.firstOrNull().orEmpty()
+        }
     }
     var reassignFromDate by remember { mutableStateOf("08.12.2026") }
     var reassignAthleteName by remember { mutableStateOf("") }
@@ -734,6 +742,82 @@ fun HistoryTabScreen(
                             modifier = Modifier.fillMaxWidth(),
                             tag = "btn_reassign_athlete_from_date"
                         )
+
+                        if (state.persisted.athleteReassignmentRules.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "Aktive Umstellungsregeln (bleiben auch nach „Sheets laden“ erhalten):",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = c.textMuted
+                                )
+                                state.persisted.athleteReassignmentRules.forEach { rule ->
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = c.bgInput,
+                                        border = BorderStroke(1.dp, c.accent.copy(alpha = 0.5f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "${rule.sensor} ab ${rule.fromDate} → ${rule.athleteName}",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = c.text,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            IconButton(
+                                                onClick = {
+                                                    viewModel.removeAthleteReassignmentRule(rule.sensor, rule.fromDate)
+                                                }
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = "Umstellungsregel entfernen",
+                                                    tint = c.textMuted
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        state.reassignFeedback?.let { fb ->
+                            val borderCol = when {
+                                fb.isError -> c.danger
+                                fb.isWarning -> c.warning
+                                else -> c.success
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = c.bgInput,
+                                border = BorderStroke(1.dp, borderCol),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("reassign_feedback_box")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(text = fb.title, style = MaterialTheme.typography.labelLarge, color = borderCol)
+                                    Text(text = fb.detail, style = MaterialTheme.typography.bodySmall, color = c.textMuted)
+                                    if (fb.isWarning) {
+                                        TpButton(
+                                            text = "Apps-Script-Code kopieren",
+                                            onClick = { viewModel.copyAppsScriptProfilesSnippet() },
+                                            style = TpButtonStyle.PRIMARY,
+                                            icon = Icons.Default.ContentCopy,
+                                            compact = true,
+                                            tag = "btn_copy_apps_script_from_reassign"
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -26,6 +26,7 @@ import com.example.model.PersistedAppState
 import com.example.model.RrSensorData
 import com.example.model.SavedIntervalProgram
 import com.example.model.ScannedBleDevice
+import com.example.model.SensorAthleteRule
 import com.example.model.StartMode
 import com.example.model.StopwatchRunnerState
 import com.example.model.TrackPulseConstants
@@ -1736,23 +1737,26 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         val dateStr = TrackPulseMath.formatDateDE(d)
         val timeStr = TrackPulseMath.formatTimeDE(d)
         val key = TrackPulseMath.makeDateTimeKey(dateStr, timeStr)
-        val mapped = TrackPulseMath.getAthleteForSensor(_uiState.value.persisted, sensorName)
+        val persistedNow = _uiState.value.persisted
+        val ruleAthleteName = TrackPulseMath.resolveRuleAthleteForSession(persistedNow, sensorName, dateStr, timeStr)
+        val mapped = TrackPulseMath.getAthleteForSensor(persistedNow, sensorName)
+        val resolvedName = ruleAthleteName ?: mapped?.name.orEmpty()
         val hasSamples = samples.isNotEmpty()
         val entry = HistorySession(
             id = "cl831_${sensorName}_$tsSec",
             sensor = sensorName,
-            athleteName = mapped?.name.orEmpty(),
+            athleteName = resolvedName,
             date = dateStr,
             time = timeStr,
             source = sourceLabel,
-            title = if (mapped != null) "CL831 Einheit – ${mapped.name}" else "CL831 Speicher-Einheit",
+            title = if (resolvedName.isNotBlank()) "CL831 Einheit – $resolvedName" else "CL831 Speicher-Einheit",
             duration = if (hasSamples) TrackPulseMath.formatDurationSec(samples.size.toDouble()) else "",
             avgHr = TrackPulseMath.avgInt(samples),
             maxHr = samples.maxOrNull(),
             minHr = samples.minOrNull(),
             samplesCount = samples.size,
             samples = samples,
-            notes = if (mapped != null) "Athlet: ${mapped.name}" else ""
+            notes = if (resolvedName.isNotBlank()) "Athlet: $resolvedName" else ""
         )
         updatePersisted { p ->
             val idx = p.history.indexOfFirst { it.sensor == sensorName && TrackPulseMath.makeDateTimeKey(it.date, it.time) == key }
@@ -2089,24 +2093,48 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
 
             val nextProfiles = if (existingProf != null) cur.profiles else cur.profiles + targetProf
 
+            // Persist durable rule so subsequent "Sheets laden" syncs never revert back to old athlete
+            val newRule = SensorAthleteRule(
+                sensor = cleanSensor,
+                fromDate = normFromDate,
+                athleteName = targetProf.name
+            )
+            val nextRules = (cur.athleteReassignmentRules.filterNot { r ->
+                r.sensor.equals(cleanSensor, ignoreCase = true) && r.fromDate == normFromDate
+            } + newRule).sortedWith(
+                compareBy<SensorAthleteRule> { it.sensor.lowercase() }
+                    .thenBy { TrackPulseMath.parseGermanDateTimeToMs(it.fromDate, "00:00") }
+            )
+
+            // Clear conflicting single-session overrides for this sensor from normFromDate onward
+            val nextOverrides = cur.sessionAthleteOverrides.filterKeys { compositeKey ->
+                val parts = compositeKey.split("|")
+                val kSensor = parts.getOrNull(0).orEmpty()
+                val kDate = parts.getOrNull(1).orEmpty()
+                !(kSensor.equals(cleanSensor, ignoreCase = true) &&
+                    TrackPulseMath.isDateOnOrAfter(kDate, normFromDate))
+            }
+
             val nextHistory = cur.history.map { h ->
-                if (h.sensor.equals(cleanSensor, ignoreCase = true) &&
-                    TrackPulseMath.isDateOnOrAfter(h.date, normFromDate)
-                ) {
-                    val oldName = TrackPulseMath.getEntryAthleteName(cur, h)
-                    val newNotes = TrackPulseMath.replaceAthleteInNotes(h.notes, targetProf.name, oldName)
-                    val newTitle = if (oldName.isNotBlank() && h.title.equals("Einheit – $oldName", ignoreCase = true)) {
-                        "Einheit – ${targetProf.name}"
+                if (h.sensor.equals(cleanSensor, ignoreCase = true)) {
+                    if (TrackPulseMath.isDateOnOrAfter(h.date, normFromDate)) {
+                        val oldName = TrackPulseMath.getEntryAthleteName(cur, h)
+                        val newNotes = TrackPulseMath.replaceAthleteInNotes(h.notes, targetProf.name, oldName)
+                        val newTitle = TrackPulseMath.replaceAthleteInTitle(h.title, targetProf.name, oldName)
+                        val changed = h.copy(
+                            athleteName = targetProf.name,
+                            notes = newNotes,
+                            title = newTitle
+                        )
+                        updatedSessions.add(changed)
+                        changed
+                    } else if (h.athleteName.isBlank()) {
+                        // Freeze older pre-cutover sessions with their prior athlete name before changing sensorMapping
+                        val priorName = TrackPulseMath.getEntryAthleteName(cur, h)
+                        if (priorName.isNotBlank()) h.copy(athleteName = priorName) else h
                     } else {
-                        h.title
+                        h
                     }
-                    val changed = h.copy(
-                        athleteName = targetProf.name,
-                        notes = newNotes,
-                        title = newTitle
-                    )
-                    updatedSessions.add(changed)
-                    changed
                 } else h
             }
 
@@ -2120,28 +2148,25 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                 profiles = nextProfiles,
                 sensorMapping = nextMapping,
                 history = nextHistory,
-                pendingProfileSync = if (createdProfile || alsoAssignSensor) true else cur.pendingProfileSync
+                athleteReassignmentRules = nextRules,
+                sessionAthleteOverrides = nextOverrides,
+                pendingProfileSync = true
             )
             val hrRes = TrackPulseMath.applyHistoricalHrToProfiles(withChanges)
             hrChanges = hrRes.changedSummaries
-            if (hrRes.changedSummaries.isNotEmpty()) {
-                hrRes.updatedState.copy(pendingProfileSync = true)
-            } else {
-                hrRes.updatedState
-            }
+            hrRes.updatedState
         }
+
+        refreshActiveAthleteDisplayNames()
+        scheduleAutoSaveProfilesToDrive()
 
         val count = updatedSessions.size
         val hrHint = if (hrChanges.isNotEmpty()) " · HF aktualisiert" else ""
         val profHint = if (createdProfile) " · Profil neu angelegt" else ""
         val mapHint = if (alsoAssignSensor) " · Sensor ab sofort zugeordnet" else ""
 
-        if (createdProfile || alsoAssignSensor || hrChanges.isNotEmpty()) {
-            scheduleAutoSaveProfilesToDrive()
-        }
-
         val url = _uiState.value.persisted.sheetsWebAppUrl.trim()
-        if (syncToSheets && count > 0 && url.startsWith("https://script.google.com/")) {
+        if (syncToSheets && url.startsWith("https://script.google.com/")) {
             viewModelScope.launch {
                 val persistedNow = _uiState.value.persisted
                 val rows = updatedSessions.map { TrackPulseMath.buildSheetsRowForSession(persistedNow, it) }
@@ -2151,51 +2176,61 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                         sensor = cleanSensor,
                         fromDate = normFromDate,
                         athleteName = resolvedTargetName,
-                        rows = rows
+                        rows = rows,
+                        alsoAssignSensor = alsoAssignSensor
                     )
                     if (res.ok && res.scriptSupported) {
-                        showToast("✅ $count Einheit(en) lokal & ${res.updatedInSheets} in Sheets auf $resolvedTargetName umgestellt$hrHint!")
-                        _uiState.update {
-                            it.copy(
-                                exportFeedback = ExportFeedback(
-                                    title = "✅ Athlet ab $normFromDate umgestellt",
-                                    detail = "$count Einheit(en) von $cleanSensor auf $resolvedTargetName geändert (${res.updatedInSheets} Zeilen direkt in Google Sheets aktualisiert$profHint$mapHint$hrHint)."
-                                )
-                            )
-                        }
+                        val fb = ExportFeedback(
+                            title = "✅ Regel aktiv & Google Sheets aktualisiert",
+                            detail = "$cleanSensor ab $normFromDate → $resolvedTargetName ($count Einheit(en) lokal & ${res.updatedInSheets} in Sheets aktualisiert$profHint$mapHint$hrHint). Bleibt auch nach „Sheets laden“ dauerhaft erhalten."
+                        )
+                        _uiState.update { it.copy(reassignFeedback = fb, exportFeedback = fb) }
+                        showToast("✅ $count Einheit(en) lokal & in Sheets auf $resolvedTargetName umgestellt$hrHint!")
                     } else {
-                        showToast("✅ $count Einheit(en) lokal auf $resolvedTargetName umgestellt.")
-                        _uiState.update {
-                            it.copy(
-                                exportFeedback = ExportFeedback(
-                                    isWarning = true,
-                                    title = "✅ Lokal umgestellt – Google Sheets Hinweis",
-                                    detail = "$count Einheit(en) ab $normFromDate wurden lokal auf $resolvedTargetName umgestellt$profHint$mapHint$hrHint. Hinweis: Dein aktuelles Apps-Script kennt „reassignAthlete“ noch nicht – ändere in Google Sheets im Blatt $cleanSensor ab $normFromDate in Spalte K „Athlet: $resolvedTargetName“ (oder aktualisiere das Apps-Script unter Profile → Code kopieren)."
-                                )
-                            )
-                        }
+                        val fb = ExportFeedback(
+                            isWarning = true,
+                            title = "✅ In der App dauerhaft auf $resolvedTargetName umgestellt",
+                            detail = "$count Einheit(en) von $cleanSensor ab $normFromDate wurden auf $resolvedTargetName umgestellt$profHint$mapHint$hrHint und bleiben ab sofort auch nach „Sheets laden“ erhalten. Für automatische Aktualisierung direkt in Google Sheets („Übersicht“ & Spalte K) einmalig den erweiterten Apps-Script-Code einfügen."
+                        )
+                        _uiState.update { it.copy(reassignFeedback = fb, exportFeedback = fb) }
+                        showToast("✅ Dauerhaft in der App auf $resolvedTargetName umgestellt ($count Einheiten).")
                     }
                 } catch (e: Exception) {
-                    showToast("✅ $count Einheit(en) lokal umgestellt (Sheets-Sync fehlgeschlagen).")
-                    _uiState.update {
-                        it.copy(
-                            exportFeedback = ExportFeedback(
-                                isWarning = true,
-                                title = "Lokal auf $resolvedTargetName umgestellt",
-                                detail = "$count Einheit(en) ab $normFromDate lokal umgestellt$profHint$mapHint$hrHint. Google-Sheets-Update fehlgeschlagen: ${e.message}"
-                            )
-                        )
-                    }
+                    val fb = ExportFeedback(
+                        isWarning = true,
+                        title = "✅ In der App dauerhaft auf $resolvedTargetName umgestellt",
+                        detail = "$count Einheit(en) ab $normFromDate lokal umgestellt$profHint$mapHint$hrHint (Regel aktiv). Google-Sheets-Update fehlgeschlagen: ${e.message}"
+                    )
+                    _uiState.update { it.copy(reassignFeedback = fb, exportFeedback = fb) }
+                    showToast("✅ Lokal auf $resolvedTargetName umgestellt (Sheets-Sync fehlgeschlagen).")
                 }
             }
         } else {
-            val baseMsg = if (count > 0) {
-                "✅ $count Einheit(en) ab $normFromDate auf $resolvedTargetName umgestellt$profHint$mapHint$hrHint"
-            } else {
-                "ℹ️ 0 lokale Einheiten ab $normFromDate gefunden$profHint$mapHint"
-            }
-            showToast(baseMsg)
+            val fb = ExportFeedback(
+                title = "✅ Regel aktiv: $cleanSensor ab $normFromDate → $resolvedTargetName",
+                detail = if (count > 0) {
+                    "$count Einheit(en) ab $normFromDate auf $resolvedTargetName umgestellt$profHint$mapHint$hrHint."
+                } else {
+                    "Regel gespeichert (0 vorhandene lokale Einheiten ab $normFromDate – künftige & aus Sheets geladene Einheiten ab $normFromDate werden automatisch $resolvedTargetName zugeordnet$profHint$mapHint)."
+                }
+            )
+            _uiState.update { it.copy(reassignFeedback = fb) }
+            showToast("✅ $cleanSensor ab $normFromDate → $resolvedTargetName gespeichert")
         }
+    }
+
+    fun removeAthleteReassignmentRule(sensor: String, fromDate: String) {
+        updatePersisted { cur ->
+            val nextRules = cur.athleteReassignmentRules.filterNot {
+                it.sensor.equals(sensor, ignoreCase = true) && it.fromDate == fromDate
+            }
+            cur.copy(
+                athleteReassignmentRules = nextRules,
+                pendingProfileSync = true
+            )
+        }
+        scheduleAutoSaveProfilesToDrive()
+        showToast("Regel für $sensor ab $fromDate entfernt.")
     }
 
     fun reassignSingleHistorySession(sessionId: String, targetAthleteName: String) {
@@ -2214,13 +2249,14 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
             ).also { createdProfile = true }
             resolvedTargetName = targetProf.name
             val nextProfiles = if (existingProf != null) cur.profiles else cur.profiles + targetProf
+            val nextOverrides = cur.sessionAthleteOverrides.toMutableMap()
             val nextHistory = cur.history.map { h ->
                 if (h.id == sessionId) {
                     val oldName = TrackPulseMath.getEntryAthleteName(cur, h)
                     val newNotes = TrackPulseMath.replaceAthleteInNotes(h.notes, targetProf.name, oldName)
-                    val newTitle = if (oldName.isNotBlank() && h.title.equals("Einheit – $oldName", ignoreCase = true)) {
-                        "Einheit – ${targetProf.name}"
-                    } else h.title
+                    val newTitle = TrackPulseMath.replaceAthleteInTitle(h.title, targetProf.name, oldName)
+                    val composite = "${h.sensor}|${TrackPulseMath.makeDateTimeKey(h.date, h.time)}"
+                    nextOverrides[composite] = targetProf.name
                     h.copy(athleteName = targetProf.name, notes = newNotes, title = newTitle).also {
                         updatedSession = it
                     }
@@ -2229,25 +2265,33 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
             val withChanges = cur.copy(
                 profiles = nextProfiles,
                 history = nextHistory,
-                pendingProfileSync = if (createdProfile) true else cur.pendingProfileSync
+                sessionAthleteOverrides = nextOverrides,
+                pendingProfileSync = true
             )
             TrackPulseMath.applyHistoricalHrToProfiles(withChanges).updatedState
         }
         val sess = updatedSession ?: return
-        if (createdProfile) scheduleAutoSaveProfilesToDrive()
+        scheduleAutoSaveProfilesToDrive()
         val url = _uiState.value.persisted.sheetsWebAppUrl.trim()
         if (url.startsWith("https://script.google.com/")) {
             viewModelScope.launch {
                 val row = TrackPulseMath.buildSheetsRowForSession(_uiState.value.persisted, sess)
                 try {
-                    val res = sheetsClient.reassignAthleteInSheets(url, sess.sensor, sess.date, resolvedTargetName, listOf(row))
+                    val res = sheetsClient.reassignAthleteInSheets(
+                        webAppUrl = url,
+                        sensor = sess.sensor,
+                        fromDate = sess.date,
+                        athleteName = resolvedTargetName,
+                        rows = listOf(row),
+                        alsoAssignSensor = false
+                    )
                     if (res.ok && res.scriptSupported) {
                         showToast("✅ Einheit auf $resolvedTargetName umgestellt & in Sheets aktualisiert")
                     } else {
-                        showToast("✅ Einheit lokal auf $resolvedTargetName umgestellt")
+                        showToast("✅ Einheit dauerhaft lokal auf $resolvedTargetName umgestellt")
                     }
                 } catch (_: Exception) {
-                    showToast("✅ Einheit lokal auf $resolvedTargetName umgestellt")
+                    showToast("✅ Einheit dauerhaft lokal auf $resolvedTargetName umgestellt")
                 }
             }
         } else {
@@ -2430,9 +2474,22 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 TrackPulseConstants.KNOWN_SENSORS.forEach { s -> mergedMapping.putIfAbsent(s, "") }
 
+                val mergedRulesMap = LinkedHashMap<String, SensorAthleteRule>()
+                parsed.athleteReassignmentRules.forEach { r ->
+                    mergedRulesMap["${r.sensor.lowercase()}|${r.fromDate}"] = r
+                }
+                cur.athleteReassignmentRules.forEach { r ->
+                    mergedRulesMap.putIfAbsent("${r.sensor.lowercase()}|${r.fromDate}", r)
+                }
+                val mergedOverrides = LinkedHashMap<String, String>()
+                mergedOverrides.putAll(parsed.sessionAthleteOverrides)
+                cur.sessionAthleteOverrides.forEach { (k, v) -> mergedOverrides.putIfAbsent(k, v) }
+
                 cur.copy(
                     profiles = parsed.profiles,
                     sensorMapping = mergedMapping,
+                    athleteReassignmentRules = mergedRulesMap.values.toList(),
+                    sessionAthleteOverrides = mergedOverrides,
                     pendingProfileSync = false,
                     lastProfilesSyncAt = nowStr
                 )
@@ -2531,6 +2588,8 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                 profiles = persisted.profiles,
                 sensorMapping = persisted.sensorMapping,
                 athletesBySensor = athletesBySensor,
+                athleteReassignmentRules = persisted.athleteReassignmentRules,
+                sessionAthleteOverrides = persisted.sessionAthleteOverrides,
                 updatedAt = nowStamp,
                 fallbackFullBackupJson = fallbackBackupJson
             )
@@ -2657,6 +2716,24 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                 val profiles = cur.profiles.toMutableList()
                 val mapping = cur.sensorMapping.toMutableMap()
 
+                // Ensure profiles exist for any athlete referenced in persisted reassignment rules/overrides
+                (cur.athleteReassignmentRules.map { it.athleteName } + cur.sessionAthleteOverrides.values)
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinctBy { it.lowercase() }
+                    .forEach { ruleName ->
+                        if (profiles.none { it.name.trim().equals(ruleName, ignoreCase = true) }) {
+                            profiles.add(
+                                AthleteProfile(
+                                    id = "ath_rule_${UUID.randomUUID().toString().take(6)}",
+                                    name = ruleName,
+                                    maxHr = 195,
+                                    restHr = 55
+                                )
+                            )
+                        }
+                    }
+
                 data.athletes.forEach { (sensorName, rawName) ->
                     if (TrackPulseMath.isNonSensorInfoTab(sensorName)) return@forEach
                     val athName = rawName.trim()
@@ -2672,8 +2749,11 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                         )
                         profiles.add(prof)
                     }
-                    // If Drive already provided an explicit sensor mapping for this sensor, keep Drive's choice
-                    if (!preferDriveProfiles || mapping[sensorName].isNullOrEmpty()) {
+                    // Never overwrite an already-configured local/Drive sensor mapping with stale Sheets Übersicht
+                    val existingMappedId = mapping[sensorName]
+                    val hasValidExistingMapping = !existingMappedId.isNullOrEmpty() &&
+                        profiles.any { it.id == existingMappedId }
+                    if (!hasValidExistingMapping) {
                         mapping[sensorName] = prof.id
                     }
                     athletesSynced++
@@ -2739,18 +2819,56 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                         remoteCompositeKeys.add(composite)
 
                         val existing = existingByKey[composite]
+                        val ruleAthlete = TrackPulseMath.resolveRuleAthleteForSession(
+                            cur,
+                            sensorName,
+                            dateStr,
+                            timeStr
+                        )
                         val noteAthlete = TrackPulseMath.extractAthleteFromNotes(
                             r.notes,
                             profiles.map { it.name }
                         )
-                        val resolvedAthleteName = noteAthlete?.takeIf { it.isNotBlank() }
+                        val hasLaterRuleForSensor = cur.athleteReassignmentRules.any {
+                            it.sensor.equals(sensorName, ignoreCase = true)
+                        }
+                        val sheetOverviewAthlete = data.athletes[sensorName]?.trim()
+                            ?.takeIf { it.isNotEmpty() && it != "-" && it != "–" }
+                        val resolvedAthleteName = ruleAthlete
+                            ?: noteAthlete?.takeIf { it.isNotBlank() }
                             ?: existing?.athleteName?.takeIf { it.isNotBlank() }
+                            ?: (if (hasLaterRuleForSensor) sheetOverviewAthlete else null)
                             ?: mappedProf?.name.orEmpty()
+                        val resolvedNotes = if (ruleAthlete != null) {
+                            TrackPulseMath.replaceAthleteInNotes(r.notes, ruleAthlete, noteAthlete.orEmpty())
+                        } else {
+                            r.notes
+                        }
+                        val baseTitle = r.title.ifBlank {
+                            if (resolvedAthleteName.isNotBlank()) "Einheit – $resolvedAthleteName" else "Einheit"
+                        }
+                        val resolvedTitle = if (ruleAthlete != null && !noteAthlete.isNullOrBlank() &&
+                            !noteAthlete.equals(ruleAthlete, ignoreCase = true)
+                        ) {
+                            TrackPulseMath.replaceAthleteInTitle(baseTitle, ruleAthlete, noteAthlete)
+                        } else {
+                            baseTitle
+                        }
+
                         if (existing != null && !hasSheetHrData && ((existing.avgHr ?: 0) > 0 || existing.samplesCount > 0)) {
                             // Keep richer local 0x22 session rather than overwriting with an empty 0x21 Sheets placeholder
+                            val targetAth = ruleAthlete ?: noteAthlete
                             mergedHistory.add(
-                                if (noteAthlete != null && !existing.athleteName.equals(noteAthlete, ignoreCase = true)) {
-                                    existing.copy(athleteName = noteAthlete)
+                                if (targetAth != null && !existing.athleteName.equals(targetAth, ignoreCase = true)) {
+                                    existing.copy(
+                                        athleteName = targetAth,
+                                        notes = if (ruleAthlete != null) {
+                                            TrackPulseMath.replaceAthleteInNotes(existing.notes, ruleAthlete, existing.athleteName)
+                                        } else existing.notes,
+                                        title = if (ruleAthlete != null) {
+                                            TrackPulseMath.replaceAthleteInTitle(existing.title, ruleAthlete, existing.athleteName)
+                                        } else existing.title
+                                    )
                                 } else existing
                             )
                         } else {
@@ -2762,9 +2880,7 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                                     date = dateStr,
                                     time = timeStr,
                                     source = r.source.ifBlank { "Google Sheets" },
-                                    title = r.title.ifBlank {
-                                        if (resolvedAthleteName.isNotBlank()) "Einheit – $resolvedAthleteName" else "Einheit"
-                                    },
+                                    title = resolvedTitle,
                                     duration = r.duration,
                                     distance = r.distance,
                                     avgHr = r.avgHr,
@@ -2775,7 +2891,7 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                                     avgCadence = existing?.avgCadence,
                                     maxCadence = existing?.maxCadence,
                                     hrv = existing?.hrv,
-                                    notes = r.notes
+                                    notes = resolvedNotes
                                 )
                             )
                         }

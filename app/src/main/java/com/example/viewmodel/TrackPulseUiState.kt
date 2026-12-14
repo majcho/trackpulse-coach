@@ -65,6 +65,7 @@ data class TrackPulseUiState(
     val exportNoHeader: Boolean = true,
     val exportOnlyNew: Boolean = true,
     val exportFeedback: ExportFeedback? = null,
+    val reassignFeedback: ExportFeedback? = null,
     val historyFilterSensor: String = "ALL",
 
     // Profiles tab controls & Drive auto-sync
