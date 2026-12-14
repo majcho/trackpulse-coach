@@ -169,7 +169,7 @@ fun TrackPulseRootApp(viewModel: TrackPulseViewModel) {
     LaunchedEffect(Unit) {
         viewModel.toastEvents.collect { msg ->
             snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Long)
+            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
         }
     }
 

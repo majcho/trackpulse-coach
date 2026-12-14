@@ -724,15 +724,36 @@ fun LiveTabScreen(
                         color = c.textMuted
                     )
                 }
-                if (activeBle != null) {
-                    val mapped = TrackPulseMath.getAthleteForSensor(state.persisted, activeBle.name)
-                    val targetTxt = if (mapped != null) "${activeBle.name} (${mapped.name})" else activeBle.name
+                if (activeBle != null || state.bleConnectionHint.isNotBlank()) {
+                    val hintTone = when (state.bleConnectionHintTone) {
+                        "ok" -> TagTone.SHEETS
+                        "warn" -> TagTone.WARN
+                        "info" -> TagTone.NEW
+                        else -> TagTone.NEUTRAL
+                    }
                     Spacer(Modifier.height(6.dp))
-                    StatusTag(
-                        text = "Ziel-Sensor für Historie: $targetTxt",
-                        tone = TagTone.NEW,
-                        modifier = Modifier.testTag("live_active_target_ble_tag")
-                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (activeBle != null) {
+                            val mapped = TrackPulseMath.getAthleteForSensor(state.persisted, activeBle.name)
+                            val targetTxt = if (mapped != null) "${activeBle.name} (${mapped.name})" else activeBle.name
+                            StatusTag(
+                                text = targetTxt,
+                                tone = TagTone.NEW,
+                                modifier = Modifier.testTag("live_active_target_ble_tag")
+                            )
+                        }
+                        if (state.bleConnectionHint.isNotBlank()) {
+                            StatusTag(
+                                text = state.bleConnectionHint,
+                                tone = hintTone,
+                                modifier = Modifier.testTag("live_ble_connection_hint")
+                            )
+                        }
+                    }
                 }
                 if (selectableDevices.size > 1) {
                     Spacer(Modifier.height(8.dp))

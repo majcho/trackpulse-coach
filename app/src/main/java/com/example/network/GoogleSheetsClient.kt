@@ -101,6 +101,13 @@ data class DriveProfilesSaveResult(
     val usedFallback: Boolean = false
 )
 
+data class AthleteReassignSheetsResult(
+    val ok: Boolean,
+    val updatedInSheets: Int = 0,
+    val scriptSupported: Boolean = false,
+    val error: String? = null
+)
+
 class GoogleSheetsClient {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -415,8 +422,63 @@ class GoogleSheetsClient {
             )
         }
 
+    suspend fun reassignAthleteInSheets(
+        webAppUrl: String,
+        sensor: String,
+        fromDate: String,
+        athleteName: String,
+        rows: List<List<String>>
+    ): AthleteReassignSheetsResult = withContext(Dispatchers.IO) {
+        val payload = buildJsonObject {
+            put("action", "reassignAthlete")
+            put("sensor", sensor)
+            put("fromDate", fromDate)
+            put("athleteName", athleteName)
+            put("updates", buildJsonArray {
+                rows.forEach { r ->
+                    add(buildJsonObject {
+                        put("date", r.getOrElse(0) { "" })
+                        put("time", r.getOrElse(1) { "" })
+                        put("title", r.getOrElse(3) { "" })
+                        put("notes", r.getOrElse(10) { "" })
+                        put("calories", r.getOrElse(11) { "" })
+                    })
+                }
+            })
+            put("bySensor", buildJsonObject {
+                put(sensor, buildJsonArray {
+                    rows.forEach { row ->
+                        add(buildJsonArray {
+                            row.forEachIndexed { idx, cell ->
+                                val asNum = if (idx in setOf(5, 6, 7, 8, 9, 11)) cell.toIntOrNull() else null
+                                if (asNum != null) add(JsonPrimitive(asNum)) else add(JsonPrimitive(cell))
+                            }
+                        })
+                    }
+                })
+            })
+            put("applyFilters", false)
+        }
+        val respBody = httpPostFollowRedirects(webAppUrl, payload.toString())
+        val root = parseJsonObjectOrThrow(respBody)
+        val ok = root["ok"]?.asBool() == true
+        if (!ok) {
+            return@withContext AthleteReassignSheetsResult(
+                ok = false,
+                error = root["error"]?.asStr() ?: "Unbekannte Antwort vom Skript"
+            )
+        }
+        val handledReassign = root["action"]?.asStr() == "reassignAthlete" || root["reassigned"] != null
+        val updatedCount = root["reassigned"]?.asIntOrNull() ?: root["updated"]?.asIntOrNull() ?: 0
+        AthleteReassignSheetsResult(
+            ok = true,
+            updatedInSheets = updatedCount,
+            scriptSupported = handledReassign
+        )
+    }
+
     companion object {
-        const val APPS_SCRIPT_PROFILES_SNIPPET = """// === TrackPulse Coach: Drive-Ordner Profile-Sync + Übersicht-Update ===
+        const val APPS_SCRIPT_PROFILES_SNIPPET = """// === TrackPulse Coach: Drive-Ordner Profile-Sync, Übersicht & Athlet-Umzuordnung ===
 // 1. In doGet(e) ergänzen (vor der normalen Sheets-Abfrage):
 //    if (e && e.parameter && e.parameter.action === "getProfiles") {
 //      return handleGetProfiles_(e.parameter.folderId);
@@ -424,6 +486,9 @@ class GoogleSheetsClient {
 // 2. In doPost(e) ergänzen (nach JSON.parse(e.postData.contents)):
 //    if (data && data.action === "saveProfiles") {
 //      return handleSaveProfiles_(data);
+//    }
+//    if (data && data.action === "reassignAthlete") {
+//      return handleReassignAthlete_(data);
 //    }
 
 const DEFAULT_PROFILES_FOLDER_ID = "1EQ_1u6Z9udW73ZvBPJ-RAxGy6YBObHxy";
@@ -496,6 +561,40 @@ function handleSaveProfiles_(data) {
     profilesSaved: payload.profiles.length,
     overviewUpdated: overviewUpdated,
     savedAt: payload.updatedAt
+  })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleReassignAthlete_(data) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss ? ss.getSheetByName(String(data.sensor || "").trim()) : null;
+  if (!sheet) {
+    return ContentService.createTextOutput(JSON.stringify({
+      ok: false, error: "Tabellenblatt nicht gefunden: " + data.sensor
+    })).setMimeType(ContentService.MimeType.JSON);
+  }
+  const updates = data.updates || [];
+  const byKey = {};
+  updates.forEach(function(u) {
+    const k = String(u.date || "").trim() + "|" + String(u.time || "").trim().slice(0, 5);
+    byKey[k] = u;
+  });
+  const vals = sheet.getDataRange().getDisplayValues();
+  let reassigned = 0;
+  for (let r = 0; r < vals.length; r++) {
+    const d = String(vals[r][0] || "").trim();
+    const t = String(vals[r][1] || "").trim().slice(0, 5);
+    const upd = byKey[d + "|" + t];
+    if (upd) {
+      if (upd.title) sheet.getRange(r + 1, 4).setValue(upd.title);
+      if (upd.notes !== undefined) sheet.getRange(r + 1, 11).setValue(upd.notes);
+      if (upd.calories) sheet.getRange(r + 1, 12).setValue(Number(upd.calories) || upd.calories);
+      reassigned++;
+    }
+  }
+  return ContentService.createTextOutput(JSON.stringify({
+    ok: true,
+    action: "reassignAthlete",
+    reassigned: reassigned
   })).setMimeType(ContentService.MimeType.JSON);
 }"""
     }

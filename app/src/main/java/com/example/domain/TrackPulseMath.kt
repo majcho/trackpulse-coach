@@ -118,6 +118,43 @@ object TrackPulseMath {
     fun isValidGermanDate(dateStr: String?): Boolean =
         dateRegex.matches(dateStr?.trim().orEmpty())
 
+    private val flexDeDateRegex = Regex("""^(\d{1,2})\.(\d{1,2})\.?(\d{2,4})?$""")
+    private val isoDateRegex = Regex("""^(\d{4})-(\d{1,2})-(\d{1,2})$""")
+
+    fun normalizeGermanDateInput(input: String?): String? {
+        val trimmed = input?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val curYear = Calendar.getInstance().get(Calendar.YEAR)
+        flexDeDateRegex.matchEntire(trimmed)?.let { m ->
+            val d = m.groupValues[1].toIntOrNull() ?: return null
+            val mo = m.groupValues[2].toIntOrNull() ?: return null
+            val rawY = m.groupValues[3]
+            val y = when {
+                rawY.isEmpty() -> curYear
+                rawY.length == 2 -> 2000 + (rawY.toIntOrNull() ?: return null)
+                rawY.length == 4 -> rawY.toIntOrNull() ?: return null
+                else -> return null
+            }
+            if (d !in 1..31 || mo !in 1..12 || y !in 2020..2100) return null
+            return "${pad2(d)}.${pad2(mo)}.$y"
+        }
+        isoDateRegex.matchEntire(trimmed)?.let { m ->
+            val y = m.groupValues[1].toIntOrNull() ?: return null
+            val mo = m.groupValues[2].toIntOrNull() ?: return null
+            val d = m.groupValues[3].toIntOrNull() ?: return null
+            if (d !in 1..31 || mo !in 1..12 || y !in 2020..2100) return null
+            return "${pad2(d)}.${pad2(mo)}.$y"
+        }
+        return null
+    }
+
+    fun isDateOnOrAfter(dateStr: String?, fromDateStr: String?): Boolean {
+        val normFrom = normalizeGermanDateInput(fromDateStr) ?: return false
+        val dMs = parseGermanDateTimeToMs(dateStr, "00:00")
+        val fMs = parseGermanDateTimeToMs(normFrom, "00:00")
+        return dMs > 0L && fMs > 0L && dMs >= fMs
+    }
+
     fun isBeforeSyncStart(dateStr: String?): Boolean {
         val ms = parseGermanDateTimeToMs(dateStr, "00:00")
         val startMs = parseGermanDateTimeToMs(TrackPulseConstants.SYNC_START_DATE, "00:00")
@@ -462,6 +499,43 @@ object TrackPulseMath {
         return out.toList()
     }
 
+    private val noteAthleteRegex = Regex("""(?i)\bAthlet\s*:\s*([^|\r\n]+)""")
+
+    fun extractAthleteFromNotes(notes: String?, knownProfileNames: List<String> = emptyList()): String? {
+        val raw = notes?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        val explicit = noteAthleteRegex.find(raw)?.groupValues?.getOrNull(1)?.trim()
+        if (!explicit.isNullOrBlank() && !explicit.equals("Athlet", ignoreCase = true)) {
+            return explicit
+        }
+        if (knownProfileNames.isNotEmpty()) {
+            val firstSeg = raw.substringBefore("|").trim()
+            if (firstSeg.isNotEmpty()) {
+                knownProfileNames.firstOrNull { it.trim().equals(firstSeg, ignoreCase = true) }?.let {
+                    return it.trim()
+                }
+            }
+        }
+        return null
+    }
+
+    fun replaceAthleteInNotes(notes: String?, newAthleteName: String, oldAthleteName: String = ""): String {
+        val target = newAthleteName.trim()
+        if (target.isEmpty()) return notes?.trim().orEmpty()
+        val oldNorm = oldAthleteName.trim()
+        val keptParts = notes.orEmpty()
+            .split("|")
+            .map { it.trim() }
+            .filter { seg ->
+                if (seg.isEmpty()) return@filter false
+                if (seg.startsWith("Athlet:", ignoreCase = true)) return@filter false
+                if (seg.equals(target, ignoreCase = true)) return@filter false
+                if (oldNorm.isNotEmpty() && seg.equals(oldNorm, ignoreCase = true)) return@filter false
+                true
+            }
+        return (listOf("Athlet: $target") + keptParts).joinToString(" | ")
+    }
+
     fun getAthleteForSensor(state: PersistedAppState, sensorName: String): AthleteProfile? {
         val profId = state.sensorMapping[sensorName]
         if (profId.isNullOrEmpty()) return null
@@ -469,14 +543,20 @@ object TrackPulseMath {
     }
 
     fun getEntryAthleteName(state: PersistedAppState, h: HistorySession): String {
-        val prof = getAthleteForSensor(state, h.sensor)
-        return h.athleteName.ifBlank { prof?.name.orEmpty() }
+        val explicit = h.athleteName.trim().ifEmpty {
+            extractAthleteFromNotes(h.notes, state.profiles.map { it.name }).orEmpty()
+        }
+        if (explicit.isNotEmpty()) return explicit
+        return getAthleteForSensor(state, h.sensor)?.name.orEmpty()
     }
 
     fun getProfileForEntry(state: PersistedAppState, h: HistorySession): AthleteProfile? {
-        val name = getEntryAthleteName(state, h).trim().lowercase(Locale.GERMANY)
-        if (name.isNotEmpty()) {
-            state.profiles.find { it.name.trim().lowercase(Locale.GERMANY) == name }?.let { return it }
+        val explicit = h.athleteName.trim().ifEmpty {
+            extractAthleteFromNotes(h.notes, state.profiles.map { it.name }).orEmpty()
+        }
+        if (explicit.isNotEmpty()) {
+            val norm = explicit.lowercase(Locale.GERMANY)
+            return state.profiles.find { it.name.trim().lowercase(Locale.GERMANY) == norm }
         }
         return getAthleteForSensor(state, h.sensor)
     }
@@ -677,30 +757,32 @@ object TrackPulseMath {
             }
             true
         }
-        val rows = entries.map { h ->
-            val athName = getEntryAthleteName(state, h)
-            var note = h.notes
-            if (athName.isNotEmpty() && !note.contains(athName)) {
-                note = if (note.isNotEmpty()) "$athName | $note" else "Athlet: $athName"
-            }
-            val durSec = parseDurationToSeconds(h.duration)
-            val kcal = calculateCaloriesKeytel(h, getProfileForEntry(state, h))
-            listOf(
-                h.date,
-                h.time,
-                h.source,
-                h.title,
-                if (durSec > 0) formatDurationSec(durSec.toDouble()) else h.duration,
-                h.distance?.toString() ?: "",
-                h.avgHr?.toString() ?: "",
-                h.maxHr?.toString() ?: "",
-                h.minHr?.toString() ?: "",
-                if (h.samplesCount > 0) h.samplesCount.toString() else "",
-                note,
-                kcal?.toString() ?: ""
-            )
-        }
+        val rows = entries.map { h -> buildSheetsRowForSession(state, h) }
         return SheetsRowsBundle(header, rows, entries, skippedDur, skippedHr)
+    }
+
+    fun buildSheetsRowForSession(state: PersistedAppState, h: HistorySession): List<String> {
+        val athName = getEntryAthleteName(state, h)
+        var note = h.notes
+        if (athName.isNotEmpty() && !note.contains(athName, ignoreCase = true)) {
+            note = replaceAthleteInNotes(note, athName)
+        }
+        val durSec = parseDurationToSeconds(h.duration)
+        val kcal = calculateCaloriesKeytel(h, getProfileForEntry(state, h))
+        return listOf(
+            h.date,
+            h.time,
+            h.source,
+            h.title,
+            if (durSec > 0) formatDurationSec(durSec.toDouble()) else h.duration,
+            h.distance?.toString() ?: "",
+            h.avgHr?.toString() ?: "",
+            h.maxHr?.toString() ?: "",
+            h.minHr?.toString() ?: "",
+            if (h.samplesCount > 0) h.samplesCount.toString() else "",
+            note,
+            kcal?.toString() ?: ""
+        )
     }
 
     fun buildTsv(bundle: SheetsRowsBundle, noHeader: Boolean): String {

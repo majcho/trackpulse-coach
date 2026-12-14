@@ -1174,13 +1174,22 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    private fun setBleConnectionHint(text: String, tone: String = "info") {
+        _uiState.update {
+            it.copy(
+                bleConnectionHint = text,
+                bleConnectionHintTone = tone
+            )
+        }
+    }
+
     fun openBleScanner(purpose: BleScanPurpose) {
         if (!bleManager.isBluetoothSupported()) {
-            showToast("Bluetooth LE wird auf diesem Gerät nicht unterstützt.")
+            setBleConnectionHint("BLE nicht unterstützt", "warn")
             return
         }
         if (!bleManager.isBluetoothEnabled()) {
-            showToast("Bitte Bluetooth in den Systemeinstellungen aktivieren.")
+            setBleConnectionHint("Bluetooth aktivieren", "warn")
             return
         }
         _uiState.update {
@@ -1194,7 +1203,7 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         val started = bleManager.startScan(10000L)
         if (!started) {
             _uiState.update { it.copy(isBleScanning = false) }
-            showToast("BLE-Scan konnte nicht gestartet werden.")
+            setBleConnectionHint("Scan fehlgeschlagen", "warn")
         }
     }
 
@@ -1207,25 +1216,25 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         closeBleScanner()
         selectActiveBleSensor(device.name, device.address)
         if (_uiState.value.activeAthletes.size >= TrackPulseConstants.MAX_ACTIVE_ATHLETES) {
-            showToast("Maximal 10 Athleten gleichzeitig unterstützt.")
+            setBleConnectionHint("Max. 10 Sensoren aktiv", "warn")
             return
         }
         if (_uiState.value.activeAthletes.any { it.macAddress == device.address && !it.isDemo }) {
-            showToast("${device.name} ist bereits verbunden und als Ziel-Sensor aktiv.")
+            setBleConnectionHint("Bereits verbunden", "ok")
             return
         }
-        showToast("Verbinde mit ${device.name}…")
+        setBleConnectionHint("Verbinde…", "info")
         bleManager.connectLiveSensor(device.address, device.name)
     }
 
     fun reconnectKnownSensors() {
         if (!bleManager.isBluetoothSupported() || !bleManager.isBluetoothEnabled()) {
-            showToast("Bluetooth ist nicht verfügbar oder deaktiviert.")
+            setBleConnectionHint("Bluetooth deaktiviert", "warn")
             return
         }
         val known = _uiState.value.persisted.knownBleDevices
         if (known.isEmpty()) {
-            showToast("Keine gespeicherten BLE-Sensoren gefunden – bitte \"+ BLE-Sensor\" nutzen.")
+            setBleConnectionHint("Kein Sensor gespeichert", "warn")
             return
         }
         val target = _uiState.value.activeTargetBleDevice ?: known.last()
@@ -1237,7 +1246,11 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                 attempts++
             }
         }
-        showToast(if (attempts > 0) "🔄 Verbinde $attempts bekannte(n) Sensor(en)…" else "Alle bekannten Sensoren bereits verbunden.")
+        if (attempts > 0) {
+            setBleConnectionHint("Verbinde ($attempts)…", "info")
+        } else {
+            setBleConnectionHint("Bereits verbunden", "ok")
+        }
     }
 
     /* =========================================================================
@@ -2036,6 +2049,212 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
         recalculateHistoricalProfileHr(autoSyncToDrive = true)
     }
 
+    fun reassignAthleteFromDate(
+        sensor: String,
+        fromDateInput: String,
+        targetAthleteName: String,
+        alsoAssignSensor: Boolean,
+        syncToSheets: Boolean = true
+    ) {
+        val cleanSensor = sensor.trim()
+        val cleanName = targetAthleteName.trim()
+        val normFromDate = TrackPulseMath.normalizeGermanDateInput(fromDateInput)
+        if (cleanSensor.isEmpty()) {
+            showToast("Bitte einen Sensor auswählen.")
+            return
+        }
+        if (normFromDate == null) {
+            showToast("Bitte gültiges Datum eingeben (z. B. 08.12.2026 oder 8.12).")
+            return
+        }
+        if (cleanName.isEmpty()) {
+            showToast("Bitte den Namen des neuen Athleten eingeben.")
+            return
+        }
+
+        val updatedSessions = mutableListOf<HistorySession>()
+        var hrChanges: List<String> = emptyList()
+        var createdProfile = false
+        var resolvedTargetName = cleanName
+
+        updatePersisted { cur ->
+            val existingProf = cur.profiles.find { it.name.trim().equals(cleanName, ignoreCase = true) }
+            val targetProf = existingProf ?: AthleteProfile(
+                id = "ath_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}",
+                name = cleanName,
+                maxHr = 195,
+                restHr = 55
+            ).also { createdProfile = true }
+            resolvedTargetName = targetProf.name
+
+            val nextProfiles = if (existingProf != null) cur.profiles else cur.profiles + targetProf
+
+            val nextHistory = cur.history.map { h ->
+                if (h.sensor.equals(cleanSensor, ignoreCase = true) &&
+                    TrackPulseMath.isDateOnOrAfter(h.date, normFromDate)
+                ) {
+                    val oldName = TrackPulseMath.getEntryAthleteName(cur, h)
+                    val newNotes = TrackPulseMath.replaceAthleteInNotes(h.notes, targetProf.name, oldName)
+                    val newTitle = if (oldName.isNotBlank() && h.title.equals("Einheit – $oldName", ignoreCase = true)) {
+                        "Einheit – ${targetProf.name}"
+                    } else {
+                        h.title
+                    }
+                    val changed = h.copy(
+                        athleteName = targetProf.name,
+                        notes = newNotes,
+                        title = newTitle
+                    )
+                    updatedSessions.add(changed)
+                    changed
+                } else h
+            }
+
+            val nextMapping = if (alsoAssignSensor) {
+                cur.sensorMapping + (cleanSensor to targetProf.id)
+            } else {
+                cur.sensorMapping
+            }
+
+            val withChanges = cur.copy(
+                profiles = nextProfiles,
+                sensorMapping = nextMapping,
+                history = nextHistory,
+                pendingProfileSync = if (createdProfile || alsoAssignSensor) true else cur.pendingProfileSync
+            )
+            val hrRes = TrackPulseMath.applyHistoricalHrToProfiles(withChanges)
+            hrChanges = hrRes.changedSummaries
+            if (hrRes.changedSummaries.isNotEmpty()) {
+                hrRes.updatedState.copy(pendingProfileSync = true)
+            } else {
+                hrRes.updatedState
+            }
+        }
+
+        val count = updatedSessions.size
+        val hrHint = if (hrChanges.isNotEmpty()) " · HF aktualisiert" else ""
+        val profHint = if (createdProfile) " · Profil neu angelegt" else ""
+        val mapHint = if (alsoAssignSensor) " · Sensor ab sofort zugeordnet" else ""
+
+        if (createdProfile || alsoAssignSensor || hrChanges.isNotEmpty()) {
+            scheduleAutoSaveProfilesToDrive()
+        }
+
+        val url = _uiState.value.persisted.sheetsWebAppUrl.trim()
+        if (syncToSheets && count > 0 && url.startsWith("https://script.google.com/")) {
+            viewModelScope.launch {
+                val persistedNow = _uiState.value.persisted
+                val rows = updatedSessions.map { TrackPulseMath.buildSheetsRowForSession(persistedNow, it) }
+                try {
+                    val res = sheetsClient.reassignAthleteInSheets(
+                        webAppUrl = url,
+                        sensor = cleanSensor,
+                        fromDate = normFromDate,
+                        athleteName = resolvedTargetName,
+                        rows = rows
+                    )
+                    if (res.ok && res.scriptSupported) {
+                        showToast("✅ $count Einheit(en) lokal & ${res.updatedInSheets} in Sheets auf $resolvedTargetName umgestellt$hrHint!")
+                        _uiState.update {
+                            it.copy(
+                                exportFeedback = ExportFeedback(
+                                    title = "✅ Athlet ab $normFromDate umgestellt",
+                                    detail = "$count Einheit(en) von $cleanSensor auf $resolvedTargetName geändert (${res.updatedInSheets} Zeilen direkt in Google Sheets aktualisiert$profHint$mapHint$hrHint)."
+                                )
+                            )
+                        }
+                    } else {
+                        showToast("✅ $count Einheit(en) lokal auf $resolvedTargetName umgestellt.")
+                        _uiState.update {
+                            it.copy(
+                                exportFeedback = ExportFeedback(
+                                    isWarning = true,
+                                    title = "✅ Lokal umgestellt – Google Sheets Hinweis",
+                                    detail = "$count Einheit(en) ab $normFromDate wurden lokal auf $resolvedTargetName umgestellt$profHint$mapHint$hrHint. Hinweis: Dein aktuelles Apps-Script kennt „reassignAthlete“ noch nicht – ändere in Google Sheets im Blatt $cleanSensor ab $normFromDate in Spalte K „Athlet: $resolvedTargetName“ (oder aktualisiere das Apps-Script unter Profile → Code kopieren)."
+                                )
+                            )
+                        }
+                    }
+                } catch (e: Exception) {
+                    showToast("✅ $count Einheit(en) lokal umgestellt (Sheets-Sync fehlgeschlagen).")
+                    _uiState.update {
+                        it.copy(
+                            exportFeedback = ExportFeedback(
+                                isWarning = true,
+                                title = "Lokal auf $resolvedTargetName umgestellt",
+                                detail = "$count Einheit(en) ab $normFromDate lokal umgestellt$profHint$mapHint$hrHint. Google-Sheets-Update fehlgeschlagen: ${e.message}"
+                            )
+                        )
+                    }
+                }
+            }
+        } else {
+            val baseMsg = if (count > 0) {
+                "✅ $count Einheit(en) ab $normFromDate auf $resolvedTargetName umgestellt$profHint$mapHint$hrHint"
+            } else {
+                "ℹ️ 0 lokale Einheiten ab $normFromDate gefunden$profHint$mapHint"
+            }
+            showToast(baseMsg)
+        }
+    }
+
+    fun reassignSingleHistorySession(sessionId: String, targetAthleteName: String) {
+        val cleanName = targetAthleteName.trim()
+        if (cleanName.isEmpty()) return
+        var updatedSession: HistorySession? = null
+        var createdProfile = false
+        var resolvedTargetName = cleanName
+        updatePersisted { cur ->
+            val existingProf = cur.profiles.find { it.name.trim().equals(cleanName, ignoreCase = true) }
+            val targetProf = existingProf ?: AthleteProfile(
+                id = "ath_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}",
+                name = cleanName,
+                maxHr = 195,
+                restHr = 55
+            ).also { createdProfile = true }
+            resolvedTargetName = targetProf.name
+            val nextProfiles = if (existingProf != null) cur.profiles else cur.profiles + targetProf
+            val nextHistory = cur.history.map { h ->
+                if (h.id == sessionId) {
+                    val oldName = TrackPulseMath.getEntryAthleteName(cur, h)
+                    val newNotes = TrackPulseMath.replaceAthleteInNotes(h.notes, targetProf.name, oldName)
+                    val newTitle = if (oldName.isNotBlank() && h.title.equals("Einheit – $oldName", ignoreCase = true)) {
+                        "Einheit – ${targetProf.name}"
+                    } else h.title
+                    h.copy(athleteName = targetProf.name, notes = newNotes, title = newTitle).also {
+                        updatedSession = it
+                    }
+                } else h
+            }
+            val withChanges = cur.copy(
+                profiles = nextProfiles,
+                history = nextHistory,
+                pendingProfileSync = if (createdProfile) true else cur.pendingProfileSync
+            )
+            TrackPulseMath.applyHistoricalHrToProfiles(withChanges).updatedState
+        }
+        val sess = updatedSession ?: return
+        if (createdProfile) scheduleAutoSaveProfilesToDrive()
+        val url = _uiState.value.persisted.sheetsWebAppUrl.trim()
+        if (url.startsWith("https://script.google.com/")) {
+            viewModelScope.launch {
+                val row = TrackPulseMath.buildSheetsRowForSession(_uiState.value.persisted, sess)
+                try {
+                    val res = sheetsClient.reassignAthleteInSheets(url, sess.sensor, sess.date, resolvedTargetName, listOf(row))
+                    if (res.ok && res.scriptSupported) {
+                        showToast("✅ Einheit auf $resolvedTargetName umgestellt & in Sheets aktualisiert")
+                    } else {
+                        showToast("✅ Einheit lokal auf $resolvedTargetName umgestellt")
+                    }
+                } catch (_: Exception) {
+                    showToast("✅ Einheit lokal auf $resolvedTargetName umgestellt")
+                }
+            }
+        } else {
+            showToast("✅ Einheit auf $resolvedTargetName umgestellt")
+        }
+    }
+
     fun clearAllHistory() {
         updatePersisted { p -> p.copy(history = emptyList()) }
         showToast("Historie geleert.")
@@ -2520,19 +2739,32 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
                         remoteCompositeKeys.add(composite)
 
                         val existing = existingByKey[composite]
+                        val noteAthlete = TrackPulseMath.extractAthleteFromNotes(
+                            r.notes,
+                            profiles.map { it.name }
+                        )
+                        val resolvedAthleteName = noteAthlete?.takeIf { it.isNotBlank() }
+                            ?: existing?.athleteName?.takeIf { it.isNotBlank() }
+                            ?: mappedProf?.name.orEmpty()
                         if (existing != null && !hasSheetHrData && ((existing.avgHr ?: 0) > 0 || existing.samplesCount > 0)) {
                             // Keep richer local 0x22 session rather than overwriting with an empty 0x21 Sheets placeholder
-                            mergedHistory.add(existing)
+                            mergedHistory.add(
+                                if (noteAthlete != null && !existing.athleteName.equals(noteAthlete, ignoreCase = true)) {
+                                    existing.copy(athleteName = noteAthlete)
+                                } else existing
+                            )
                         } else {
                             mergedHistory.add(
                                 HistorySession(
                                     id = existing?.id ?: "gs_${sensorName}_${dateStr}_$timeStr",
                                     sensor = sensorName,
-                                    athleteName = mappedProf?.name ?: existing?.athleteName.orEmpty(),
+                                    athleteName = resolvedAthleteName,
                                     date = dateStr,
                                     time = timeStr,
                                     source = r.source.ifBlank { "Google Sheets" },
-                                    title = r.title.ifBlank { if (mappedProf != null) "Einheit – ${mappedProf.name}" else "Einheit" },
+                                    title = r.title.ifBlank {
+                                        if (resolvedAthleteName.isNotBlank()) "Einheit – $resolvedAthleteName" else "Einheit"
+                                    },
                                     duration = r.duration,
                                     distance = r.distance,
                                     avgHr = r.avgHr,
@@ -3157,7 +3389,7 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
             )
         }
         syncHrvSensorSelection()
-        showToast("🟢 Verbunden mit $sensorName")
+        setBleConnectionHint("Verbunden", "ok")
     }
 
     override fun onLiveDisconnected(address: String, sensorName: String) {
@@ -3165,7 +3397,7 @@ class TrackPulseViewModel(application: Application) : AndroidViewModel(applicati
             st.copy(activeAthletes = st.activeAthletes.filterNot { it.macAddress == address })
         }
         syncHrvSensorSelection()
-        showToast("Verbindung zu $sensorName getrennt.")
+        setBleConnectionHint("Getrennt", "warn")
     }
 
     override fun onLiveHeartRate(address: String, sensorName: String, rawPacket: ByteArray) {

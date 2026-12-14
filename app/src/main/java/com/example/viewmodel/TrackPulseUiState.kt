@@ -79,11 +79,13 @@ data class TrackPulseUiState(
     // GATT & CL831 Modal
     val gatt: GattModalState = GattModalState(),
 
-    // BLE Scan Dialog
+    // BLE Scan Dialog & inline connection status hint
     val isBleScanDialogOpen: Boolean = false,
     val isBleScanning: Boolean = false,
     val bleScanPurpose: BleScanPurpose = BleScanPurpose.LIVE_CONNECT,
     val scannedDevices: List<ScannedBleDevice> = emptyList(),
+    val bleConnectionHint: String = "",
+    val bleConnectionHintTone: String = "neutral", // neutral, info, ok, warn
 
     // One-shot UI events
     val toastMessage: String? = null,

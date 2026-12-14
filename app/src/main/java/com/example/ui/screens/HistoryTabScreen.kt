@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.CloudDownload
@@ -25,11 +26,14 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -44,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -58,6 +63,7 @@ import com.example.ui.components.TpButtonStyle
 import com.example.ui.components.TpCard
 import com.example.ui.components.TpCheckboxRow
 import com.example.ui.components.TpDropdownSelector
+import com.example.ui.components.TpPill
 import com.example.ui.components.TpTextField
 import com.example.ui.theme.LocalTrackPulseColors
 import com.example.viewmodel.TrackPulseUiState
@@ -74,6 +80,18 @@ fun HistoryTabScreen(
     val c = LocalTrackPulseColors.current
     var showClearConfirm by remember { mutableStateOf(false) }
     var showTsvPreview by remember { mutableStateOf(false) }
+    var showReassignPanel by remember { mutableStateOf(false) }
+    var reassignSensor by remember(state.allKnownSensors) {
+        mutableStateOf(
+            state.activeTargetBleDevice?.name?.takeIf { it in state.allKnownSensors }
+                ?: state.allKnownSensors.firstOrNull().orEmpty()
+        )
+    }
+    var reassignFromDate by remember { mutableStateOf("08.12.2026") }
+    var reassignAthleteName by remember { mutableStateOf("") }
+    var reassignAlsoMapSensor by remember { mutableStateOf(true) }
+    var singleSessionToReassign by remember { mutableStateOf<HistorySession?>(null) }
+    var singleSessionAthleteInput by remember { mutableStateOf("") }
 
     val sensorOptions = state.allKnownSensors.map { s ->
         val prof = TrackPulseMath.getAthleteForSensor(state.persisted, s)
@@ -591,7 +609,7 @@ fun HistoryTabScreen(
             }
         }
 
-        // Box 4: Saved History Header
+        // Box 4: Saved History Header + Retroactive Athlete Reassignment
         item(key = "history_list_header") {
             TpCard {
                 Row(
@@ -621,6 +639,103 @@ fun HistoryTabScreen(
                     options = sensorOptionsWithAll,
                     onSelect = { viewModel.setHistoryFilterSensor(it) }
                 )
+                Spacer(Modifier.height(8.dp))
+                TpButton(
+                    text = if (showReassignPanel) "Athlet-Umstellung schließen" else "Athlet ab Datum umstellen",
+                    onClick = { showReassignPanel = !showReassignPanel },
+                    style = if (showReassignPanel) TpButtonStyle.DEFAULT else TpButtonStyle.PRIMARY,
+                    icon = Icons.Default.SwapHoriz,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    tag = "btn_toggle_reassign_panel"
+                )
+
+                AnimatedVisibility(visible = showReassignPanel) {
+                    val normPreviewDate = TrackPulseMath.normalizeGermanDateInput(reassignFromDate)
+                    val matchingCount = remember(state.persisted.history, reassignSensor, normPreviewDate) {
+                        if (normPreviewDate == null) 0
+                        else state.persisted.history.count { h ->
+                            h.sensor.equals(reassignSensor, ignoreCase = true) &&
+                                TrackPulseMath.isDateOnOrAfter(h.date, normPreviewDate)
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HorizontalDivider(color = c.border)
+                        Text(
+                            text = "Ändert den Athleten nur für Einheiten ab dem gewählten Datum (ältere Einheiten bleiben unverändert). Historische Max-/Ruhe-HF wird automatisch neu berechnet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.textMuted
+                        )
+                        TpDropdownSelector(
+                            label = "Sensor:",
+                            selectedValue = reassignSensor,
+                            options = sensorOptions,
+                            onSelect = { reassignSensor = it }
+                        )
+                        TpTextField(
+                            value = reassignFromDate,
+                            onValueChange = { reassignFromDate = it },
+                            placeholder = "Ab Datum (z. B. 08.12.2026 oder 8.12)",
+                            mono = true,
+                            modifier = Modifier.testTag("input_reassign_from_date")
+                        )
+                        if (state.persisted.profiles.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                state.persisted.profiles.forEach { prof ->
+                                    TpPill(
+                                        text = prof.name,
+                                        selected = reassignAthleteName.trim().equals(prof.name, ignoreCase = true),
+                                        onClick = { reassignAthleteName = prof.name }
+                                    )
+                                }
+                            }
+                        }
+                        TpTextField(
+                            value = reassignAthleteName,
+                            onValueChange = { reassignAthleteName = it },
+                            placeholder = "Neuer Athlet (z. B. Felina Tiecke – wird ggf. neu angelegt)",
+                            modifier = Modifier.testTag("input_reassign_athlete_name")
+                        )
+                        TpCheckboxRow(
+                            checked = reassignAlsoMapSensor,
+                            onCheckedChange = { reassignAlsoMapSensor = it },
+                            label = "Sensor $reassignSensor ab sofort diesem Athleten zuordnen"
+                        )
+                        StatusTag(
+                            text = if (normPreviewDate != null) {
+                                "$matchingCount Einheit(en) von $reassignSensor ab $normPreviewDate betroffen"
+                            } else {
+                                "Datum im Format TT.MM.JJJJ oder TT.MM eingeben"
+                            },
+                            tone = if (matchingCount > 0) TagTone.NEW else TagTone.WARN
+                        )
+                        TpButton(
+                            text = "Einheiten umstellen & aktualisieren",
+                            onClick = {
+                                viewModel.reassignAthleteFromDate(
+                                    sensor = reassignSensor,
+                                    fromDateInput = reassignFromDate,
+                                    targetAthleteName = reassignAthleteName,
+                                    alsoAssignSensor = reassignAlsoMapSensor,
+                                    syncToSheets = true
+                                )
+                            },
+                            style = TpButtonStyle.SUCCESS,
+                            icon = Icons.Default.SwapHoriz,
+                            enabled = normPreviewDate != null && reassignAthleteName.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth(),
+                            tag = "btn_reassign_athlete_from_date"
+                        )
+                    }
+                }
             }
         }
 
@@ -643,11 +758,64 @@ fun HistoryTabScreen(
                 HistorySessionCard(
                     session = session,
                     state = state,
+                    onReassignClick = {
+                        singleSessionToReassign = session
+                        singleSessionAthleteInput = TrackPulseMath.getEntryAthleteName(state.persisted, session)
+                    },
                     onNoteChange = { viewModel.updateHistoryNote(session.id, it) },
                     onDelete = { viewModel.deleteHistoryItem(session.id) }
                 )
             }
         }
+    }
+
+    singleSessionToReassign?.let { targetSession ->
+        AlertDialog(
+            onDismissRequest = { singleSessionToReassign = null },
+            title = { Text("Athlet dieser Einheit ändern") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${targetSession.date} · ${targetSession.time} (${targetSession.sensor})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textMuted
+                    )
+                    if (state.persisted.profiles.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            state.persisted.profiles.forEach { prof ->
+                                TpPill(
+                                    text = prof.name,
+                                    selected = singleSessionAthleteInput.trim().equals(prof.name, ignoreCase = true),
+                                    onClick = { singleSessionAthleteInput = prof.name }
+                                )
+                            }
+                        }
+                    }
+                    TpTextField(
+                        value = singleSessionAthleteInput,
+                        onValueChange = { singleSessionAthleteInput = it },
+                        placeholder = "Athleten-Name (z. B. Felina Tiecke)"
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = singleSessionAthleteInput.isNotBlank(),
+                    onClick = {
+                        viewModel.reassignSingleHistorySession(targetSession.id, singleSessionAthleteInput)
+                        singleSessionToReassign = null
+                    }
+                ) {
+                    Text("Übernehmen", color = c.accent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { singleSessionToReassign = null }) { Text("Abbrechen") }
+            }
+        )
     }
 
     if (showClearConfirm) {
@@ -673,6 +841,7 @@ fun HistoryTabScreen(
 private fun HistorySessionCard(
     session: HistorySession,
     state: TrackPulseUiState,
+    onReassignClick: () -> Unit,
     onNoteChange: (String) -> Unit,
     onDelete: () -> Unit
 ) {
@@ -698,8 +867,11 @@ private fun HistorySessionCard(
                 Spacer(Modifier.height(6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     StatusTag(
-                        text = session.sensor + if (athTxt.isNotBlank()) " ($athTxt)" else "",
-                        tone = TagTone.NEUTRAL
+                        text = session.sensor + if (athTxt.isNotBlank()) " ($athTxt) ✎" else " (Athlet wählen)",
+                        tone = TagTone.NEW,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = onReassignClick)
                     )
                     StatusTag(
                         text = session.source.ifBlank { "Stoppuhr" },
